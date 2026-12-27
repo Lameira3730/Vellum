@@ -1032,6 +1032,7 @@ mod tests {
     /// The instance lock makes this fail closed while Vellum is running; nothing under the
     /// resolved library root is opened for writing or registered as a restore destination.
     #[cfg(unix)]
+    #[cfg(unix)]
     #[test]
     #[ignore = "reads the current user library; run explicitly for real-library verification"]
     fn real_library_backup_round_trip() {

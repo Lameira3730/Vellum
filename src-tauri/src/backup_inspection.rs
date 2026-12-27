@@ -1798,6 +1798,7 @@ mod tests {
         fs::remove_dir_all(parent).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn extracts_note_and_document_payloads_and_rechecks_changed_archive_bytes() {
         use crate::backup_records::PortableReferenceSelection;

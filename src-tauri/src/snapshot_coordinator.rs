@@ -154,6 +154,7 @@ mod tests {
         (parent, root, gate, repo)
     }
 
+    #[cfg(unix)]
     #[test]
     fn captures_consistent_snapshot_and_blocks_writers() {
         let (parent, root, gate, repo) = fixture();
@@ -213,6 +214,7 @@ mod tests {
         fs::remove_dir_all(parent).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn discovers_inventory_and_captures_managed_content() {
         let (parent, root, gate, _repo) = fixture();
