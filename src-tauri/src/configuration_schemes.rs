@@ -201,15 +201,14 @@ fn validate_document(value: &Value) -> Result<SchemeDocument, String> {
             }
         }
     }
-    if let Some(value) = document.categories.get("calendarView") {
-        if value.get("spaceFilter").is_some_and(|filter| {
+    if let Some(value) = document.categories.get("calendarView")
+        && value.get("spaceFilter").is_some_and(|filter| {
             filter
                 .as_str()
                 .is_none_or(|value| value != "all" && value != "none")
         }) {
             return Err("Portable Calendar preferences cannot target a specific Space.".into());
         }
-    }
     if let Some(value) = document.categories.get("noteTemplates") {
         let items = value.as_array().ok_or("Note templates must be an array.")?;
         if items.len() > 100 {
@@ -583,7 +582,7 @@ pub fn list(root: &LibraryRoot) -> Result<Vec<InstalledScheme>, String> {
         }
         let document =
             serde_json::from_slice::<Value>(&fs::read(entry.path()).map_err(|e| e.to_string())?)
-                .and_then(|v| serde_json::from_value::<SchemeDocument>(v))
+                .and_then(serde_json::from_value::<SchemeDocument>)
                 .map_err(|e| format!("Installed scheme is invalid: {e}"))?;
         validate_document(&serde_json::to_value(&document).map_err(|e| e.to_string())?)?;
         let id = entry
@@ -600,7 +599,7 @@ pub fn list(root: &LibraryRoot) -> Result<Vec<InstalledScheme>, String> {
             categories: document.categories.keys().cloned().collect(),
         });
     }
-    result.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    result.sort_by_key(|a| a.name.to_lowercase());
     Ok(result)
 }
 pub fn get(root: &LibraryRoot, id: String) -> Result<SchemeDocument, String> {
@@ -719,15 +718,14 @@ pub fn apply(repo: &Repository, categories: Value, space_ids: Vec<String>) -> Re
             return Err("Sidebar settings are invalid.".into());
         }
     }
-    if let Some(value) = categories.get("calendarView") {
-        if value.get("spaceFilter").is_some_and(|filter| {
+    if let Some(value) = categories.get("calendarView")
+        && value.get("spaceFilter").is_some_and(|filter| {
             filter
                 .as_str()
                 .is_none_or(|value| value != "all" && value != "none")
         }) {
             return Err("Portable Calendar settings cannot target one Space.".into());
         }
-    }
     if let Some(items) = categories.get("noteTemplates").and_then(Value::as_array) {
         for item in items {
             let content = item["content"]

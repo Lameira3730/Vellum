@@ -278,8 +278,7 @@ fn aggregate(
                 .buckets
                 .iter()
                 .find(|b| s.start >= b.start_at && effective_end <= b.end_at)
-            {
-                if let Some(d) = daily.get_mut(&b.date) {
+                && let Some(d) = daily.get_mut(&b.date) {
                     d.active_duration += s.active;
                     counts
                         .entry(b.date.clone())
@@ -289,18 +288,16 @@ fn aggregate(
                         .entry((b.date.clone(), s.space_id.clone(), s.space_name.clone()))
                         .or_default() += s.active;
                 }
-            }
         }
         let history_end = s.end.unwrap_or_else(now);
-        if s.active > 0 {
-            if let Some(b) = req
+        if s.active > 0
+            && let Some(b) = req
                 .history_buckets
                 .iter()
                 .find(|b| s.start >= b.start_at && history_end <= b.end_at)
             {
                 *history.entry(b.date.clone()).or_default() += s.active;
             }
-        }
     }
     let longest = session_active.values().copied().max().unwrap_or(0);
     for (date, ids) in &counts {

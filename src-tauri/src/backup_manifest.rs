@@ -242,13 +242,11 @@ pub fn build_manifest(
                 omissions.push(json!({"kind":kind,"resourceId":id,"reason":"source-missing"}));
                 continue;
             };
-            if kind == "document" {
-                if let Some(expected) = item.get("sha256").and_then(Value::as_str) {
-                    if expected != entry.sha256 {
+            if kind == "document"
+                && let Some(expected) = item.get("sha256").and_then(Value::as_str)
+                    && expected != entry.sha256 {
                         return Err("Document digest does not match staged content.".into());
                     }
-                }
-            }
             let archive = if kind == "note" {
                 format!("resources/notes/{id}.md")
             } else {

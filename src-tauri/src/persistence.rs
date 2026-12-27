@@ -651,11 +651,10 @@ impl Repository {
         range_end: Option<i64>,
         space_id: Option<String>,
     ) -> Result<Vec<StudySession>, String> {
-        if let (Some(start), Some(end)) = (range_start, range_end) {
-            if start >= end {
+        if let (Some(start), Some(end)) = (range_start, range_end)
+            && start >= end {
                 return Err("Study session range end must be after its start.".into());
             }
-        }
         let connection = self.connection()?;
         let mut statement = connection.prepare("SELECT id, space_id, space_name_snapshot, workspace_id, started_at, ended_at, active_duration, paused_duration, source, created_at, updated_at FROM study_sessions WHERE (?1 IS NULL OR started_at < ?1) AND (?2 IS NULL OR COALESCE(ended_at, ?3) > ?2) AND (?4 IS NULL OR space_id = ?4) ORDER BY started_at DESC, id").map_err(database_error)?;
         statement
@@ -1083,34 +1082,30 @@ impl Repository {
             )
             .optional()
             .map_err(database_error)?;
-        if key == "appearance.css-snippets" {
-            if let Some(serialized) = &value {
+        if key == "appearance.css-snippets"
+            && let Some(serialized) = &value {
                 let parsed: serde_json::Value = serde_json::from_str(serialized)
                     .map_err(|_| "CSS snippet preferences must be valid JSON.".to_string())?;
                 validate_css_snippet_preferences(&parsed)?;
             }
-        }
-        if key == "activity-tracking.global" {
-            if let Some(serialized) = &value {
+        if key == "activity-tracking.global"
+            && let Some(serialized) = &value {
                 let parsed: serde_json::Value = serde_json::from_str(serialized)
                     .map_err(|_| "Activity tracking preferences must be valid JSON.".to_string())?;
                 validate_activity_tracking_preferences(&parsed)?;
             }
-        }
-        if key == "shortcuts.global" {
-            if let Some(serialized) = &value {
+        if key == "shortcuts.global"
+            && let Some(serialized) = &value {
                 let parsed: serde_json::Value = serde_json::from_str(serialized)
                     .map_err(|_| "Shortcut preferences must be valid JSON.".to_string())?;
                 validate_shortcut_preferences(&parsed)?;
             }
-        }
-        if key == "sidebar.space-folders" {
-            if let Some(serialized) = &value {
+        if key == "sidebar.space-folders"
+            && let Some(serialized) = &value {
                 let parsed: serde_json::Value = serde_json::from_str(serialized)
                     .map_err(|_| "Space folder preferences must be valid JSON.".to_string())?;
                 validate_space_folder_preferences(&parsed)?;
             }
-        }
         Ok(value)
     }
 

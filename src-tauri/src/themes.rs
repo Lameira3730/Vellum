@@ -150,11 +150,10 @@ fn validate_export_destination(
     if parent.starts_with(&library) {
         return Err("Theme exports cannot be written inside the managed library.".into());
     }
-    if let Ok(metadata) = fs::symlink_metadata(destination) {
-        if metadata.file_type().is_symlink() {
+    if let Ok(metadata) = fs::symlink_metadata(destination)
+        && metadata.file_type().is_symlink() {
             return Err("Theme export destination cannot be a symbolic link.".into());
         }
-    }
     Ok(())
 }
 
@@ -211,11 +210,10 @@ pub(crate) fn validate_manifest(manifest: &ThemeManifest) -> Result<(), String> 
     if manifest.stylesheet != "theme.css" {
         return Err("Theme stylesheet must be theme.css at the package root.".into());
     }
-    if let Some(preview) = &manifest.preview {
-        if preview != "preview.png" {
+    if let Some(preview) = &manifest.preview
+        && preview != "preview.png" {
             return Err("Theme preview must be preview.png at the package root.".into());
         }
-    }
     if manifest
         .color_modes
         .iter()
@@ -223,18 +221,15 @@ pub(crate) fn validate_manifest(manifest: &ThemeManifest) -> Result<(), String> 
     {
         return Err("Theme declares an unsupported color mode.".into());
     }
-    if let Some(image) = &manifest.background_image {
-        if !image.starts_with("assets/") || !manifest.assets.iter().any(|asset| asset == image) {
+    if let Some(image) = &manifest.background_image
+        && (!image.starts_with("assets/") || !manifest.assets.iter().any(|asset| asset == image)) {
             return Err("Theme wallpaper must reference a declared local asset.".into());
         }
-    }
-    if let Some(branding) = &manifest.branding {
-        if let Some(logo) = branding.get("logo").and_then(serde_json::Value::as_str) {
-            if !logo.starts_with("assets/") || !manifest.assets.iter().any(|asset| asset == logo) {
+    if let Some(branding) = &manifest.branding
+        && let Some(logo) = branding.get("logo").and_then(serde_json::Value::as_str)
+            && (!logo.starts_with("assets/") || !manifest.assets.iter().any(|asset| asset == logo)) {
                 return Err("Theme logo must reference a declared local asset.".into());
             }
-        }
-    }
     if let Some(layout) = &manifest.layout {
         if let Some(wallpaper) = &layout.wallpaper {
             for position in [wallpaper.position_x, wallpaper.position_y]
@@ -521,7 +516,7 @@ fn unpack_package(path: &Path) -> Result<(ThemeManifest, BTreeMap<String, Vec<u8
     }
     let mut archive =
         ZipArchive::new(file).map_err(|error| format!("Invalid theme ZIP: {error}"))?;
-    if archive.len() == 0 || archive.len() > MAX_ENTRIES {
+    if archive.is_empty() || archive.len() > MAX_ENTRIES {
         return Err("Theme package has an invalid number of entries.".into());
     }
     let mut files = BTreeMap::new();
@@ -613,15 +608,14 @@ fn unpack_package(path: &Path) -> Result<(ThemeManifest, BTreeMap<String, Vec<u8
                 .ok_or_else(|| format!("Missing declared theme asset: {asset}"))?,
         )?;
     }
-    if let Some(preview) = &manifest.preview {
-        if !files.get(preview).is_some_and(|bytes| {
+    if let Some(preview) = &manifest.preview
+        && !files.get(preview).is_some_and(|bytes| {
             bytes.len() <= MAX_PREVIEW_BYTES && bytes.starts_with(b"\x89PNG\r\n\x1a\n")
         }) {
             return Err(
                 "preview.png is missing, invalid, or exceeds the 5 MB preview limit.".into(),
             );
         }
-    }
     if let Some(scheme) = files.get("scheme.json") {
         let value: serde_json::Value =
             serde_json::from_slice(scheme).map_err(|_| "scheme.json is invalid JSON.")?;
@@ -744,12 +738,9 @@ pub(crate) fn read_installed_theme_css_in(root: &Path, id: &str) -> Result<Strin
 }
 
 pub(crate) fn list_user_themes_in(root: &Path) -> Result<Vec<InstalledTheme>, String> {
-    eprintln!("[theme-discovery] scanning root={}", root.display());
     if !root.exists() {
-        eprintln!(
-            "[theme-discovery] themes root does not exist path={}",
-            root.display()
-        );
+        #[cfg(debug_assertions)]
+        eprintln!("[theme-discovery] themes root does not exist");
         return Ok(Vec::new());
     }
     let mut themes = Vec::new();
@@ -771,46 +762,41 @@ pub(crate) fn list_user_themes_in(root: &Path) -> Result<Vec<InstalledTheme>, St
         let bytes = match fs::read(&manifest_path) {
             Ok(bytes) => bytes,
             Err(error) => {
-                eprintln!(
-                    "[theme-discovery] skipping dir={} missing manifest.json ({error})",
-                    dir_label
-                );
+                #[cfg(debug_assertions)]
+                eprintln!("[theme-discovery] skipping dir={} missing manifest.json ({error})", dir_label);
+                let _ = error;
                 continue;
             }
         };
         let manifest = match serde_json::from_slice::<ThemeManifest>(&bytes) {
             Ok(manifest) => manifest,
             Err(error) => {
-                eprintln!(
-                    "[theme-discovery] skipping dir={} invalid manifest.json ({error})",
-                    dir_label
-                );
+                #[cfg(debug_assertions)]
+                eprintln!("[theme-discovery] skipping dir={} invalid manifest.json ({error})", dir_label);
+                let _ = error;
                 continue;
             }
         };
         if let Err(error) = validate_manifest(&manifest) {
-            eprintln!(
-                "[theme-discovery] skipping dir={} id={} invalid manifest ({error})",
-                dir_label, manifest.id
-            );
+            #[cfg(debug_assertions)]
+            eprintln!("[theme-discovery] skipping id={} invalid manifest ({error})", manifest.id);
+            let _ = error;
             continue;
         }
         let css_path = entry.path().join(&manifest.stylesheet);
         let css = match fs::read_to_string(&css_path) {
             Ok(css) => css,
             Err(error) => {
-                eprintln!(
-                    "[theme-discovery] skipping id={} missing stylesheet ({error})",
-                    manifest.id
-                );
+                #[cfg(debug_assertions)]
+                eprintln!("[theme-discovery] skipping id={} missing stylesheet ({error})", manifest.id);
+                let _ = error;
                 continue;
             }
         };
         if let Err(error) = validate_css(&css, &manifest.assets) {
-            eprintln!(
-                "[theme-discovery] skipping id={} invalid css ({error})",
-                manifest.id
-            );
+            #[cfg(debug_assertions)]
+            eprintln!("[theme-discovery] skipping id={} invalid css ({error})", manifest.id);
+            let _ = error;
             continue;
         }
         let mut invalid_asset = None;
@@ -824,10 +810,9 @@ pub(crate) fn list_user_themes_in(root: &Path) -> Result<Vec<InstalledTheme>, St
             }
         }
         if let Some((asset, error)) = invalid_asset {
-            eprintln!(
-                "[theme-discovery] skipping id={} invalid asset={} ({error})",
-                manifest.id, asset
-            );
+            #[cfg(debug_assertions)]
+            eprintln!("[theme-discovery] skipping id={} invalid asset={asset} ({error})", manifest.id);
+            let _ = (asset, error);
             continue;
         }
         let preview_revision = manifest
@@ -854,14 +839,11 @@ pub(crate) fn list_user_themes_in(root: &Path) -> Result<Vec<InstalledTheme>, St
             .cmp(&right.manifest.name.to_ascii_lowercase())
             .then_with(|| left.manifest.id.cmp(&right.manifest.id))
     });
-    let ids: Vec<&str> = themes
-        .iter()
-        .map(|theme| theme.manifest.id.as_str())
-        .collect();
+    #[cfg(debug_assertions)]
     eprintln!(
         "[theme-discovery] loaded count={} ids={:?}",
         themes.len(),
-        ids
+        themes.iter().map(|theme| theme.manifest.id.as_str()).collect::<Vec<_>>()
     );
     Ok(themes)
 }
@@ -1146,16 +1128,7 @@ pub fn user_css_snippets_directory(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 pub fn inspect_theme_package(path: String) -> Result<ThemePackageInfo, String> {
-    eprintln!("[theme-import] inspect start path={path}");
-    let (manifest, files) = unpack_package(Path::new(&path)).map_err(|error| {
-        eprintln!("[theme-import] validation failed: {error}");
-        error
-    })?;
-    eprintln!(
-        "[theme-import] archive validated id={} entries={}",
-        manifest.id,
-        files.len()
-    );
+    let (manifest, files) = unpack_package(Path::new(&path))?;
     let preview_image = manifest
         .preview
         .as_ref()
@@ -1175,27 +1148,13 @@ pub(crate) fn install_theme(
     import_scheme: bool,
 ) -> Result<ThemeManifest, String> {
     let _permit = gate.writer().map_err(str::to_owned)?;
-    eprintln!("[theme-import] install start path={source} replace={replace}");
-    let (manifest, files) = unpack_package(Path::new(&source)).map_err(|error| {
-        eprintln!("[theme-import] validation failed: {error}");
-        error
-    })?;
+    let (manifest, files) = unpack_package(Path::new(&source))?;
     let imported_scheme = if import_scheme { files.get("scheme.json").map(|bytes| crate::configuration_schemes::validate_theme_scheme(bytes)).transpose()? } else { None };
-    eprintln!(
-        "[theme-import] install validated id={} replace={} entries={}",
-        manifest.id,
-        replace,
-        files.len()
-    );
     let root = library.themes();
     let destination = root.join(&manifest.id);
     if destination.exists() && !replace {
         return Err("A theme with this ID is already installed. Confirm replacement first.".into());
     }
-    eprintln!(
-        "[theme-import] managed destination exists={}",
-        destination.exists()
-    );
     let staging = root.join(format!(".install-{}", uuid::Uuid::new_v4()));
     fs::create_dir(&staging).map_err(|error| error.to_string())?;
     let backup = root.join(format!(".backup-{}-{}", manifest.id, uuid::Uuid::new_v4()));
@@ -1232,14 +1191,7 @@ pub(crate) fn install_theme(
             let _ = fs::rename(&backup, &destination);
         }
     }
-    result.map_err(|error| {
-        eprintln!("[theme-import] extraction failed: {error}");
-        error
-    })?;
-    eprintln!(
-        "[theme-import] managed installation committed id={}",
-        manifest.id
-    );
+    result?;
     if let Some(scheme) = imported_scheme { crate::configuration_schemes::store_theme_scheme(library, scheme)?; }
     Ok(manifest)
 }
@@ -1630,20 +1582,62 @@ mod tests {
     }
 
     #[test]
-    fn generated_miffy_package_is_installable_and_contains_the_real_assets() {
-        let package = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../artifacts/miffy-strawberry-milk.veltheme");
-        let (manifest, files) = unpack_package(&package).expect("valid generated theme package");
-        assert_eq!(manifest.id, "miffy-strawberry-milk");
-        assert!(files.contains_key("assets/miffy-logo.png"));
-        assert!(files.contains_key("assets/miffy-wallpaper.png"));
-        let preview = manifest
+    fn synthetic_theme_package_with_assets_and_preview_is_installable() {
+        let base = std::env::temp_dir().join(format!(
+            "vellum-synthetic-theme-{}",
+            uuid::Uuid::new_v4()
+        ));
+        fs::create_dir_all(&base).unwrap();
+        let package = base.join("paper-studio.veltheme");
+        // Minimal 1x1 transparent PNG.
+        const TINY_PNG: &[u8] = &[
+            0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48,
+            0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00,
+            0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78,
+            0x9C, 0x63, 0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00,
+            0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+        ];
+        let manifest = serde_json::json!({
+            "formatVersion": 1,
+            "id": "paper-studio",
+            "name": "Paper Studio",
+            "author": "Vellum Tests",
+            "themeVersion": "1.0.0",
+            "compatibleThemeApiVersion": "1",
+            "description": "Synthetic theme fixture verifying local assets and preview.",
+            "stylesheet": "theme.css",
+            "preview": "preview.png",
+            "assets": ["assets/logo.png", "assets/wallpaper.png"]
+        });
+        let file = File::create(&package).unwrap();
+        let mut zip = ZipWriter::new(file);
+        let options = SimpleFileOptions::default();
+        zip.start_file("manifest.json", options).unwrap();
+        zip.write_all(serde_json::to_string_pretty(&manifest).unwrap().as_bytes())
+            .unwrap();
+        zip.start_file("theme.css", options).unwrap();
+        zip.write_all(b":root { --accent: #555; }").unwrap();
+        zip.start_file("preview.png", options).unwrap();
+        zip.write_all(TINY_PNG).unwrap();
+        zip.start_file("assets/logo.png", options).unwrap();
+        zip.write_all(TINY_PNG).unwrap();
+        zip.start_file("assets/wallpaper.png", options).unwrap();
+        zip.write_all(TINY_PNG).unwrap();
+        zip.finish().unwrap();
+
+        let (parsed, files) = unpack_package(&package).expect("valid synthetic theme package");
+        assert_eq!(parsed.id, "paper-studio");
+        assert!(files.contains_key("assets/logo.png"));
+        assert!(files.contains_key("assets/wallpaper.png"));
+        let preview = parsed
             .preview
             .as_ref()
             .and_then(|path| files.get(path))
             .expect("packaged preview image");
         assert!(preview.starts_with(b"\x89PNG\r\n\x1a\n"));
         assert!(preview.len() <= MAX_PREVIEW_BYTES);
+
+        let _ = fs::remove_dir_all(&base);
     }
 
     fn write_test_veltheme(

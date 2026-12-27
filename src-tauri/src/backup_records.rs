@@ -449,11 +449,10 @@ pub(crate) fn serialize_records_with_selected_references_and_diagnostics(
         let metadata: Value =
             serde_json::from_str(&raw).map_err(|e| format!("Invalid note metadata: {e}"))?;
         let recorded = metadata.get("availability").and_then(Value::as_str);
-        if let Some(value) = recorded {
-            if !["included", "included-omitted", "source-missing"].contains(&value) {
+        if let Some(value) = recorded
+            && !["included", "included-omitted", "source-missing"].contains(&value) {
                 return Err("Unsupported note availability.".into());
             }
-        }
         note_states.insert(
             id,
             if path.is_none() {
@@ -686,11 +685,10 @@ pub(crate) fn serialize_records_with_selected_references_and_diagnostics(
             .map_err(|e| e.to_string())?;
             refs.insert(namespace.into(), values);
         }
-        if let Some(id) = space {
-            if !refs["space"].contains(id) {
+        if let Some(id) = space
+            && !refs["space"].contains(id) {
                 return Err(format!("{dashboard_label} references a missing Space."));
             }
-        }
         let mut layout: Value =
             serde_json::from_str(&raw).map_err(|e| format!("{dashboard_label} is invalid: {e}"))?;
         for widget in layout

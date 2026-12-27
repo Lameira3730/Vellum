@@ -262,9 +262,7 @@ fn prepare_replacement_root(
         }
         Ok(())
     })();
-    if let Err(error) = result {
-        return Err(error);
-    }
+    result?;
     staged.armed = true;
     Ok(staged)
 }

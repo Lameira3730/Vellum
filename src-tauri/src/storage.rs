@@ -83,12 +83,12 @@ fn text_sources(repo: &Repository, files: &[DiskFile]) -> Result<Vec<String>, St
     let paths = stmt.query_map([], |row| row.get::<_, Option<String>>(0)).map_err(database_error)?.collect::<Result<Vec<_>, _>>().map_err(database_error)?;
     for relative in paths.into_iter().flatten() {
         let path = repo.data_root().join("notes").join(relative);
-        if path.is_file() { if let Ok(value) = fs::read_to_string(path) { texts.push(value); } }
+        if path.is_file() && let Ok(value) = fs::read_to_string(path) { texts.push(value); }
     }
     let mut stmt = connection.prepare("SELECT content FROM note_templates").map_err(database_error)?;
     texts.extend(stmt.query_map([], |row| row.get::<_, String>(0)).map_err(database_error)?.collect::<Result<Vec<_>, _>>().map_err(database_error)?);
     for file in files.iter().filter(|file| file.relative.starts_with("themes/") || file.relative.starts_with("snippets/")) {
-        if file.bytes <= 4 * 1024 * 1024 { if let Ok(value) = fs::read_to_string(&file.full) { texts.push(value); } }
+        if file.bytes <= 4 * 1024 * 1024 && let Ok(value) = fs::read_to_string(&file.full) { texts.push(value); }
     }
     Ok(texts)
 }
@@ -117,11 +117,11 @@ impl Repository {
           for row in rows { let (id,kind,title,mode,relative,external,hash,metadata) = row.map_err(database_error)?; let assoc = association_spaces.get(&id).cloned().unwrap_or_default();
             if kind == "document" && mode == "referenced" { external_references.push(StorageExternalReference { id, title, space_ids: assoc, available: external.as_ref().is_some_and(|path| Path::new(path).is_file()) }); continue; }
             if kind == "document" && mode == "managed" { if let Some(path) = relative { let path = path.replace('\\', "/"); known_paths.insert(format!("documents/{path}")); let bytes = all.iter().find(|file| file.relative == format!("documents/{path}")).map_or(0, |file| file.bytes); let file_type = serde_json::from_str::<serde_json::Value>(&metadata).ok().and_then(|value| value["fileType"].as_str().map(str::to_owned)).unwrap_or_default(); file_types.insert(id.clone(), file_type); hashes.insert(id.clone(), hash); docs.push(StorageResource { id, title, path, bytes, space_ids: assoc }); } }
-            else if kind == "note" { if let Some(path) = relative { let path = path.replace('\\', "/"); known_paths.insert(format!("notes/{path}")); } }
+            else if kind == "note" && let Some(path) = relative { let path = path.replace('\\', "/"); known_paths.insert(format!("notes/{path}")); }
           }
         }
         let texts = text_sources(self, &all)?;
-        let referenced_hashes = docs.iter().filter_map(|doc| hashes.get(&doc.id).and_then(|hash| hash.as_ref()).filter(|hash| texts.iter().any(|text| text.contains(*hash))).map(|hash| hash.clone())).collect::<HashSet<_>>();
+        let referenced_hashes = docs.iter().filter_map(|doc| hashes.get(&doc.id).and_then(|hash| hash.as_ref()).filter(|hash| texts.iter().any(|text| text.contains(*hash))).cloned()).collect::<HashSet<_>>();
         for doc in &docs { for space_id in &doc.space_ids { if let Some(space) = spaces.get_mut(space_id) { let shared = doc.space_ids.len() > 1; if file_types.get(&doc.id).is_some_and(|value| matches!(value.to_ascii_lowercase().as_str(),"png"|"jpg"|"jpeg"|"gif"|"webp"|"image/png"|"image/jpeg"|"image/gif"|"image/webp")) { space.image_bytes += doc.bytes; } else { space.documents_bytes += doc.bytes; } if shared { space.shared_bytes += doc.bytes; } } } }
         for space in spaces.values_mut() { space.total_bytes = space.notes_bytes + space.documents_bytes + space.image_bytes; }
         { let mut statement = connection.prepare("SELECT d.relative_path,sd.space_id FROM documents d JOIN space_documents sd ON sd.document_id=d.id WHERE d.kind='note'").map_err(database_error)?; for row in statement.query_map([], |row| Ok((row.get::<_,Option<String>>(0)?,row.get::<_,String>(1)?))).map_err(database_error)? { let (path,space_id) = row.map_err(database_error)?; if let Some(path) = path { let full = root.join("notes").join(&path); let bytes = fs::metadata(full).map_or(0, |metadata| metadata.len()); if let Some(space) = spaces.get_mut(&space_id) { space.notes_bytes += bytes; space.total_bytes += bytes; } } } }
@@ -141,7 +141,7 @@ impl Repository {
         let known_category = |file: &&DiskFile| file.relative.starts_with("notes/") || file.relative.starts_with("documents/") || file.relative.starts_with("themes/") || file.relative.starts_with("snippets/") || file.relative.starts_with("cache/") || database_file_paths.contains(&file.relative.as_str());
         let other_files = all.iter().filter(|file| !known_category(file)).collect::<Vec<_>>();
         let mut duplicate_groups = HashMap::<String,Vec<StorageResource>>::new();
-        for doc in &docs { if let Some(hash) = hashes.get(&doc.id).and_then(|value| value.as_ref()) { if !hash.is_empty() { duplicate_groups.entry(hash.clone()).or_default().push(doc.clone()); } } }
+        for doc in &docs { if let Some(hash) = hashes.get(&doc.id).and_then(|value| value.as_ref()) && !hash.is_empty() { duplicate_groups.entry(hash.clone()).or_default().push(doc.clone()); } }
         let duplicate_groups = duplicate_groups.into_iter().filter(|(_,resources)| resources.len()>1).map(|(sha256,resources)| { let distinct_paths = resources.iter().map(|resource| resource.path.clone()).collect::<HashSet<_>>(); let bytes = resources.first().map_or(0, |resource| resource.bytes); StorageDuplicateGroup { sha256,bytes,shared_physical_file:distinct_paths.len()==1,resources } }).collect::<Vec<_>>();
         let mut orphans = Vec::new();
         for file in all.iter().filter(|file| (file.relative.starts_with("notes/") || file.relative.starts_with("documents/")) && !known_paths.contains(&file.relative)) {

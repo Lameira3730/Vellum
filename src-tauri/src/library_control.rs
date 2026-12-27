@@ -33,10 +33,10 @@ fn has_existing_content(root: &Path) -> Result<bool, String> {
     if !root.exists() {
         return Ok(false);
     }
-    let mut entries =
+    let entries =
         fs::read_dir(root).map_err(|error| format!("Cannot inspect existing library: {error}"))?;
     // An interrupted first start may have created only empty library directories.
-    while let Some(entry) = entries.next() {
+    for entry in entries {
         let entry = entry.map_err(|error| error.to_string())?;
         let name = entry.file_name();
         if ["notes", "documents", "cache"]

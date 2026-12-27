@@ -236,8 +236,7 @@ fn resolve_workspace_resources(
                 .get("resourceKind")
                 .and_then(Value::as_str)
                 .map(str::to_owned)
-            {
-                if let Some(id) = object
+                && let Some(id) = object
                     .get("resourceId")
                     .and_then(Value::as_str)
                     .map(str::to_owned)
@@ -255,7 +254,6 @@ fn resolve_workspace_resources(
                         );
                     }
                 }
-            }
             for child in object.values_mut() {
                 resolve_workspace_resources(child, notes, documents, reasons);
             }
@@ -478,17 +476,15 @@ pub fn preflight(
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| e.to_string())?;
     for (id, relative) in note_sources {
-        if selected(&request.selection.note_ids, &id) {
-            if let Some(relative) = relative {
-                if let Ok(path) = file_source(&root.join("notes"), &relative) {
+        if selected(&request.selection.note_ids, &id)
+            && let Some(relative) = relative
+                && let Ok(path) = file_source(&root.join("notes"), &relative) {
                     binary_bytes = binary_bytes.saturating_add(
                         fs::metadata(path)
                             .map(|metadata| metadata.len())
                             .unwrap_or(0),
                     );
                 }
-            }
-        }
     }
     for row in &referenced_documents {
         if request.mode == SpaceExportMode::Full
@@ -511,14 +507,12 @@ pub fn preflight(
             continue;
         }
         let (id, relative) = path.map_err(|e| e.to_string())?;
-        if selected(&request.selection.document_ids, &id) {
-            if let Some(relative) = relative {
-                if let Ok(path) = file_source(&root.join("documents"), &relative) {
+        if selected(&request.selection.document_ids, &id)
+            && let Some(relative) = relative
+                && let Ok(path) = file_source(&root.join("documents"), &relative) {
                     binary_bytes = binary_bytes
                         .saturating_add(fs::metadata(path).map(|m| m.len()).unwrap_or(0));
                 }
-            }
-        }
     }
     let mut warnings = Vec::new();
     if !request.selection.include_activity_history {
@@ -971,8 +965,8 @@ fn build_export(
     );
     let reminder_records = query_space_reminders(&tx, &request.space_id, request.selection.include_tasks, request.selection.include_calendar_events)?;
     files.insert("records/reminders.json".into(), serde_json::to_vec(&json_records(reminder_records)).map_err(|e| e.to_string())?);
-    if request.selection.include_dashboard {
-        if let Some(raw) = tx
+    if request.selection.include_dashboard
+        && let Some(raw) = tx
             .query_row(
                 "SELECT value FROM app_preferences WHERE key=?1",
                 params![format!("dashboard.space.{}", request.space_id)],
@@ -1022,7 +1016,6 @@ fn build_export(
                 serde_json::to_vec(&dashboard).map_err(|e| e.to_string())?,
             );
         }
-    }
     if request.selection.include_study_goals {
         let mut s=tx.prepare("SELECT id,name,period,target_duration,enabled,created_at,updated_at FROM study_goals WHERE space_id=?1").map_err(|e|e.to_string())?;
         let items=s.query_map(params![request.space_id],|r|Ok(json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"period":r.get::<_,String>(2)?,"targetDuration":r.get::<_,i64>(3)?,"enabled":r.get::<_,bool>(4)?,"createdAt":r.get::<_,i64>(5)?,"updatedAt":r.get::<_,i64>(6)?}))).map_err(|e|e.to_string())?.collect::<Result<Vec<_>,_>>().map_err(|e|e.to_string())?;
@@ -1161,12 +1154,11 @@ fn build_export(
         let mut records: Value = serde_json::from_slice(doc_bytes).map_err(|e| e.to_string())?;
         if let Some(items) = records.get_mut("items").and_then(Value::as_array_mut) {
             for item in items {
-                if let Some(id) = item.get("id").and_then(Value::as_str) {
-                    if let Some(path) = doc_paths.get(id) {
+                if let Some(id) = item.get("id").and_then(Value::as_str)
+                    && let Some(path) = doc_paths.get(id) {
                         item["resourcePath"] = json!(path);
                         item["availability"] = json!("included");
                     }
-                }
             }
         }
         *doc_bytes = serde_json::to_vec(&records).map_err(|e| e.to_string())?;
@@ -1421,11 +1413,10 @@ fn validate_archive(path: &Path, cancel: &AtomicBool) -> Result<(), String> {
         if f.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000) {
             return Err("Generated archive contains a symlink.".into());
         }
-        if name == "manifest.json" {
-            if f.size() > MANIFEST_LIMIT {
+        if name == "manifest.json"
+            && f.size() > MANIFEST_LIMIT {
                 return Err("Generated manifest exceeds 4 MiB.".into());
             }
-        }
         let mut buf = [0; COPY_BUFFER];
         loop {
             cancelled(cancel)?;

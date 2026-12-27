@@ -145,9 +145,8 @@ pub(crate) fn validate_records(plan: &BuiltManifest) -> Result<(), String> {
     let favorites = plan.records.get("records/favorites.json").and_then(|value| value["items"].as_array()).map(Vec::as_slice).unwrap_or(&[]);
     let note_templates = plan.records.get("records/note-templates.json").and_then(|value| value["items"].as_array()).map(Vec::as_slice).unwrap_or(&[]);
     for path in ["records/tags.json", "records/resource-tags.json", "records/favorites.json", "records/note-templates.json"] {
-        if let Some(record) = plan.records.get(path) {
-            if record.as_object().is_none_or(|object| object.len() != 2) || record["schemaVersion"] != 1 || !record["items"].is_array() { return Err(format!("Invalid record category: {path}")); }
-        }
+        if let Some(record) = plan.records.get(path)
+            && (record.as_object().is_none_or(|object| object.len() != 2) || record["schemaVersion"] != 1 || !record["items"].is_array()) { return Err(format!("Invalid record category: {path}")); }
     }
     crate::space_import::validate_record_shapes(
         notes, &docs, workspaces, tasks, events, goals, sessions, segments,
@@ -195,11 +194,10 @@ pub(crate) fn validate_records(plan: &BuiltManifest) -> Result<(), String> {
         {
             return Err("Association target missing.".into());
         }
-        if let Some(id) = association["collectionId"].as_str() {
-            if !namespaces[1].contains(id) {
+        if let Some(id) = association["collectionId"].as_str()
+            && !namespaces[1].contains(id) {
                 return Err("Association collection missing.".into());
             }
-        }
     }
     let mut tag_ids = HashSet::new();
     let mut tag_names = HashSet::new();
@@ -225,11 +223,10 @@ pub(crate) fn validate_records(plan: &BuiltManifest) -> Result<(), String> {
         if !valid_resource || !favorite_keys.insert((kind, resource)) { return Err("Favorite references a missing or duplicate record.".into()); }
     }
     for item in notes.iter().chain(docs.iter()) {
-        if let Some(path) = item.get("resourcePath").and_then(Value::as_str) {
-            if !plan.resources.contains_key(path) {
+        if let Some(path) = item.get("resourcePath").and_then(Value::as_str)
+            && !plan.resources.contains_key(path) {
                 return Err("Record resource missing from archive.".into());
             }
-        }
     }
     for workspace in workspaces {
         let space = workspace["spaceId"]

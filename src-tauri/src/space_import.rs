@@ -51,9 +51,8 @@ fn remap_wiki_links(content: &str, ids: &HashMap<String, String>, included_notes
             if (first == b'`' || first == b'~') && count >= 3 { Some((first, count)) } else { None }
         } else { None };
         if let Some((kind, minimum)) = fence {
-            if let Some((found, count)) = marker {
-                if found == kind && count >= minimum && trimmed[count..].trim().is_empty() { fence = None; }
-            }
+            if let Some((found, count)) = marker
+                && found == kind && count >= minimum && trimmed[count..].trim().is_empty() { fence = None; }
             output.push_str(line);
             continue;
         }
@@ -81,12 +80,12 @@ fn remap_wiki_links(content: &str, ids: &HashMap<String, String>, included_notes
                 if has_closing_tick_run(&content[line_offset + index + count..], count) { inline = Some(count); }
                 output.push_str(&line[index..index + count]); index += count; continue;
             }
-            if line[index..].starts_with("[[") {
-                if let Some(close) = line[index + 2..].find("]]{#") {
+            if line[index..].starts_with("[[")
+                && let Some(close) = line[index + 2..].find("]]{#") {
                     let id_start = index + 2 + close + 4;
                     let id_end = id_start + 36;
-                    if let Some(id) = line.get(id_start..id_end) {
-                        if !line[index + 2..index + 2 + close].contains('[') && !line[index + 2..index + 2 + close].contains(']') && Uuid::parse_str(id).is_ok() && line.get(id_end..id_end + 1) == Some("}") {
+                    if let Some(id) = line.get(id_start..id_end)
+                        && !line[index + 2..index + 2 + close].contains('[') && !line[index + 2..index + 2 + close].contains(']') && Uuid::parse_str(id).is_ok() && line.get(id_end..id_end + 1) == Some("}") {
                             output.push_str(&line[index..id_start]);
                             let normalized = id.to_ascii_lowercase();
                             let replacement = if included_notes.contains(&normalized) { ids.get(&normalized).cloned().unwrap_or(normalized) } else { missing.entry(normalized).or_insert_with(|| Uuid::new_v4().to_string()).clone() };
@@ -94,14 +93,12 @@ fn remap_wiki_links(content: &str, ids: &HashMap<String, String>, included_notes
                             index = id_end;
                             continue;
                         }
-                    }
                 }
-            }
             if line[index..].starts_with("](vellum-pdf/") {
                 let id_start = index + "](vellum-pdf/".len();
                 let id_end = id_start + 36;
-                if let Some(id) = line.get(id_start..id_end) {
-                    if Uuid::parse_str(id).is_ok() && line.get(id_end..).is_some_and(|rest| rest.starts_with("#page=") && rest[6..].find(')').is_some_and(|end| end > 0 && rest[6..6 + end].bytes().all(|byte| byte.is_ascii_digit()))) {
+                if let Some(id) = line.get(id_start..id_end)
+                    && Uuid::parse_str(id).is_ok() && line.get(id_end..).is_some_and(|rest| rest.starts_with("#page=") && rest[6..].find(')').is_some_and(|end| end > 0 && rest[6..6 + end].bytes().all(|byte| byte.is_ascii_digit()))) {
                         output.push_str(&line[index..id_start]);
                         let normalized = id.to_ascii_lowercase();
                         let replacement = ids.get(&normalized).cloned().unwrap_or_else(|| missing.entry(normalized).or_insert_with(|| Uuid::new_v4().to_string()).clone());
@@ -109,7 +106,6 @@ fn remap_wiki_links(content: &str, ids: &HashMap<String, String>, included_notes
                         index = id_end;
                         continue;
                     }
-                }
             }
             let character = line[index..].chars().next().unwrap();
             output.push(character);
@@ -323,8 +319,7 @@ fn known_package_path(path: &str) -> bool {
         && parts[1] == "documents"
         && parts[2] == "sha256"
         && parts[3].len() == 2
-    {
-        if let Some((hash, extension)) = parts[4].rsplit_once('.') {
+        && let Some((hash, extension)) = parts[4].rsplit_once('.') {
             return hash.len() == 64
                 && hash.starts_with(parts[3])
                 && hash
@@ -334,7 +329,6 @@ fn known_package_path(path: &str) -> bool {
                 && extension.len() <= 16
                 && extension.bytes().all(|b| b.is_ascii_alphanumeric());
         }
-    }
     false
 }
 fn hash_path(path: &Path) -> Result<String, String> {
@@ -402,13 +396,12 @@ fn safe_managed_destination(root: &Path, relative: &str) -> Result<PathBuf, Stri
             if current == destination {
                 break;
             }
-            if let Ok(metadata) = fs::symlink_metadata(&current) {
-                if metadata.file_type().is_symlink() || !metadata.is_dir() {
+            if let Ok(metadata) = fs::symlink_metadata(&current)
+                && (metadata.file_type().is_symlink() || !metadata.is_dir()) {
                     return Err(
                         "Managed destination has a symlink or non-directory component.".into(),
                     );
                 }
-            }
         }
     }
     let canonical_parent = parent
@@ -417,11 +410,10 @@ fn safe_managed_destination(root: &Path, relative: &str) -> Result<PathBuf, Stri
     if !canonical_parent.starts_with(&canonical_root) {
         return Err("Managed destination escaped the application data directory.".into());
     }
-    if let Ok(metadata) = fs::symlink_metadata(&destination) {
-        if metadata.file_type().is_symlink() || !metadata.is_file() {
+    if let Ok(metadata) = fs::symlink_metadata(&destination)
+        && (metadata.file_type().is_symlink() || !metadata.is_file()) {
             return Err("Managed destination is not a regular file.".into());
         }
-    }
     Ok(destination)
 }
 fn validate_managed_roots(root: &Path) -> Result<(), String> {
@@ -476,7 +468,7 @@ fn read_json(zip: &mut ZipArchive<File>, path: &str, max: u64) -> Result<Value, 
 fn inspect_file(path: &Path) -> Result<(Manifest, BTreeMap<String, DigestEntry>, u64), String> {
     let file = File::open(path).map_err(|e| format!("Unable to open archive: {e}"))?;
     let mut zip = ZipArchive::new(file).map_err(|e| format!("Invalid ZIP archive: {e}"))?;
-    if zip.len() == 0 || zip.len() > MAX_ENTRIES {
+    if zip.is_empty() || zip.len() > MAX_ENTRIES {
         return Err("Archive entry count is outside supported limits.".into());
     }
     let manifest_entry = zip
@@ -672,8 +664,7 @@ pub(crate) fn validate_private_fields(value: &Value) -> Result<(), String> {
                 {
                     return Err(format!(
                         "Archive contains a prohibited machine path or secret field: {key}"
-                    )
-                    .into());
+                    ));
                 }
                 validate_private_fields(item)?;
             }
@@ -1025,11 +1016,9 @@ fn remap_dashboard(
             .get("instanceId")
             .and_then(Value::as_str)
             .map(str::to_owned)
-        {
-            if let Some(target) = map.get(&source) {
+            && let Some(target) = map.get(&source) {
                 widget["instanceId"] = json!(target);
             }
-        }
         let kind = widget.get("type").and_then(Value::as_str).unwrap_or("");
         let version = widget.get("version").and_then(Value::as_u64).unwrap_or(1) as u32;
         let Some(declaration) = declarations
@@ -1512,13 +1501,12 @@ pub fn import(
             return Err("Space record ID does not match the manifest.".into());
         }
         for record in notes.iter().chain(docs.iter()) {
-            if let Some(path) = record.get("resourcePath").and_then(Value::as_str) {
-                if !valid_path(path) || !listed.contains_key(path) {
+            if let Some(path) = record.get("resourcePath").and_then(Value::as_str)
+                && (!valid_path(path) || !listed.contains_key(path)) {
                     return Err(
                         "Resource record points to an unsafe or absent package path.".into(),
                     );
                 }
-            }
         }
         let declared_roots = manifest
             .reference_roots
@@ -1869,33 +1857,30 @@ pub fn import(
                     rel = Some(stored_rel)
                 }
                 content_by_source.insert(old.clone(), rel.clone().unwrap());
-            } else if availability == "external-reference" {
-                if let Some(locator) = doc.get("reference") {
+            } else if availability == "external-reference"
+                && let Some(locator) = doc.get("reference") {
                     let root_id = locator.get("rootId").and_then(Value::as_str).unwrap_or("");
                     let relative = locator
                         .get("relativePath")
                         .and_then(Value::as_str)
                         .unwrap_or("");
-                    if valid_path(relative) {
-                        if let Some(root_path) = request.reference_roots.get(root_id) {
+                    if valid_path(relative)
+                        && let Some(root_path) = request.reference_roots.get(root_id) {
                             let base = Path::new(root_path);
                             if base.is_absolute() && base.is_dir() {
                                 let canonical_base =
                                     base.canonicalize().map_err(|e| e.to_string())?;
                                 let candidate = base.join(relative);
-                                if let Ok(canonical_candidate) = candidate.canonicalize() {
-                                    if canonical_candidate.starts_with(&canonical_base)
+                                if let Ok(canonical_candidate) = candidate.canonicalize()
+                                    && canonical_candidate.starts_with(&canonical_base)
                                         && canonical_candidate.is_file()
                                     {
                                         external =
                                             Some(canonical_candidate.to_string_lossy().into_owned())
                                     }
-                                }
                             }
                         }
-                    }
                 }
-            }
             content_by_source
                 .entry(old.clone())
                 .or_insert_with(String::new);
@@ -2224,13 +2209,12 @@ pub fn recover(repository: &Repository) -> Result<(), String> {
         if !stage.starts_with(&root) {
             return Err("Import journal contains an unsafe staging path.".into());
         }
-        if let Err(error) = fs::remove_dir_all(&stage) {
-            if stage.exists() {
+        if let Err(error) = fs::remove_dir_all(&stage)
+            && stage.exists() {
                 return Err(format!(
                     "Import recovery could not clean its staging directory: {error}"
                 ));
             }
-        }
         cleanup_journals(&root, &import_id);
     }
     Ok(())

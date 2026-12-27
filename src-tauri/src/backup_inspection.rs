@@ -913,7 +913,7 @@ fn validate_reference_roots(records: &BackupRecords, manifest: &Value) -> Result
                 || label.contains('\\')
                 || label.contains(':')
             {
-                return Err("Backup reference root label is invalid.".into());
+                return Err("Backup reference root label is invalid.");
             }
             root.get("id")
                 .and_then(Value::as_str)
@@ -1456,11 +1456,10 @@ fn validate_preferences(records: &BackupRecords) -> Result<(), String> {
                 .map(str::to_owned)
         })
         .collect::<Result<HashSet<_>, _>>()?;
-    if let Some(active) = values.get("activeSpaceId") {
-        if !active.is_null() && !active.as_str().is_some_and(|id| spaces.contains(id)) {
+    if let Some(active) = values.get("activeSpaceId")
+        && !active.is_null() && !active.as_str().is_some_and(|id| spaces.contains(id)) {
             return Err("Active Space preference references a missing Space.".into());
         }
-    }
     for (key, calendar) in [("tasksGlobal", false), ("calendarGlobal", true)] {
         if let Some(value) = values.get(key) {
             crate::backup_records::validate_view_settings(value, calendar, &spaces)
@@ -1495,15 +1494,14 @@ fn validate_preferences(records: &BackupRecords) -> Result<(), String> {
         crate::persistence::validate_notification_preferences(notifications)?;
     }
     if let Some(library_view) = values.get("libraryView") { crate::persistence::validate_library_view_preferences(library_view)?; }
-    if let Some(sidebar) = values.get("sidebar") {
-        if !sidebar["open"].is_boolean()
+    if let Some(sidebar) = values.get("sidebar")
+        && (!sidebar["open"].is_boolean()
             || !sidebar["width"]
                 .as_f64()
-                .is_some_and(|width| (176.0..=320.0).contains(&width))
+                .is_some_and(|width| (176.0..=320.0).contains(&width)))
         {
             return Err("Portable sidebar preferences are invalid.".into());
         }
-    }
     if let Some(folders) = values.get("spaceFolders") {
         crate::persistence::validate_space_folder_preferences(folders)?;
         if folders["spaces"].as_array().is_some_and(|items| items.iter().any(|item| item["id"].as_str().is_some_and(|id| !spaces.contains(id)))) {

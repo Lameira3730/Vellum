@@ -417,11 +417,10 @@ impl Repository {
         range_start: Option<i64>,
         range_end: Option<i64>,
     ) -> Result<Vec<CalendarEvent>, String> {
-        if let (Some(start), Some(end)) = (range_start, range_end) {
-            if end < start {
+        if let (Some(start), Some(end)) = (range_start, range_end)
+            && end < start {
                 return Err("Calendar range end must not be before range start.".into());
             }
-        }
         let connection = self.connection()?;
         let mut statement = connection
             .prepare(
@@ -668,11 +667,10 @@ impl Repository {
         }
         let due_date_start = validated_optional_iso_date(due_date_start)?;
         let due_date_end = validated_optional_iso_date(due_date_end)?;
-        if let (Some(start), Some(end)) = (due_date_start.as_deref(), due_date_end.as_deref()) {
-            if end < start {
+        if let (Some(start), Some(end)) = (due_date_start.as_deref(), due_date_end.as_deref())
+            && end < start {
                 return Err("Due date range end must not be before range start.".into());
             }
-        }
         let events =
             self.list_calendar_events(space_id.clone(), Some(range_start), Some(range_end))?;
         let connection = self.connection()?;

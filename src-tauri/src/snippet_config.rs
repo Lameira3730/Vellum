@@ -321,11 +321,10 @@ pub(crate) fn validate_snippet_manifest(manifest: &SnippetManifest) -> Result<()
     if manifest.stylesheet != "snippet.css" {
         return Err("Snippet stylesheet must be snippet.css at the package root.".into());
     }
-    if let Some(preview) = &manifest.preview {
-        if preview != "preview.png" {
+    if let Some(preview) = &manifest.preview
+        && preview != "preview.png" {
             return Err("Snippet preview must be preview.png at the package root.".into());
         }
-    }
     let mut section_ids = HashSet::new();
     for section in &manifest.sections {
         if !is_valid_identifier(&section.id)
@@ -359,11 +358,10 @@ pub(crate) fn validate_snippet_manifest(manifest: &SnippetManifest) -> Result<()
         if param.label().trim().is_empty() || param.label().len() > 80 {
             return Err("Parameter label is invalid.".into());
         }
-        if let Some(section) = param.section() {
-            if !section_ids.is_empty() && !section_ids.contains(section) {
+        if let Some(section) = param.section()
+            && !section_ids.is_empty() && !section_ids.contains(section) {
                 return Err(format!("Parameter references unknown section: {section}"));
             }
-        }
         match param {
             SnippetParameter::Color { default, .. } => {
                 normalize_hex_color(default)?;
@@ -380,26 +378,22 @@ pub(crate) fn validate_snippet_manifest(manifest: &SnippetManifest) -> Result<()
                 if !default.is_finite() {
                     return Err("Number parameter default must be finite.".into());
                 }
-                if let Some(min) = min {
-                    if !min.is_finite() {
+                if let Some(min) = min
+                    && !min.is_finite() {
                         return Err("Number parameter min must be finite.".into());
                     }
-                }
-                if let Some(max) = max {
-                    if !max.is_finite() {
+                if let Some(max) = max
+                    && !max.is_finite() {
                         return Err("Number parameter max must be finite.".into());
                     }
-                }
-                if let (Some(min), Some(max)) = (min, max) {
-                    if min > max {
+                if let (Some(min), Some(max)) = (min, max)
+                    && min > max {
                         return Err("Number parameter min cannot exceed max.".into());
                     }
-                }
-                if let Some(step) = step {
-                    if !step.is_finite() || *step <= 0.0 {
+                if let Some(step) = step
+                    && (!step.is_finite() || *step <= 0.0) {
                         return Err("Number parameter step must be positive.".into());
                     }
-                }
                 validate_parameter_value(param, &serde_json::json!(default))?;
             }
             SnippetParameter::Range {
@@ -495,16 +489,14 @@ pub(crate) fn validate_parameter_value(
             if !number.is_finite() {
                 return Err("Number parameter value must be finite.".into());
             }
-            if let Some(min) = min {
-                if number < *min {
+            if let Some(min) = min
+                && number < *min {
                     return Err(format!("Value must be at least {min}{unit}."));
                 }
-            }
-            if let Some(max) = max {
-                if number > *max {
+            if let Some(max) = max
+                && number > *max {
                     return Err(format!("Value must be at most {max}{unit}."));
                 }
-            }
             Ok(format_number_with_unit(number, unit))
         }
         SnippetParameter::Range {
@@ -609,7 +601,7 @@ pub(crate) fn unpack_velsnippet_bytes(
     }
     let mut archive = ZipArchive::new(Cursor::new(bytes))
         .map_err(|error| format!("Invalid .velsnippet ZIP: {error}"))?;
-    if archive.len() == 0 || archive.len() > MAX_VELSNIPPET_ENTRIES {
+    if archive.is_empty() || archive.len() > MAX_VELSNIPPET_ENTRIES {
         return Err("Snippet package has an invalid number of entries.".into());
     }
     let mut files = BTreeMap::new();

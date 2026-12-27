@@ -527,7 +527,7 @@ fn apply_window_appearance_on_main_thread(
         };
         apply_vibrancy(window, effect, Some(NSVisualEffectState::Active), None)
             .map_err(|error| error.to_string())?;
-        return Ok(format!("macos:blur-level-{blur_level}"));
+        Ok(format!("macos:blur-level-{blur_level}"))
     }
 
     #[cfg(target_os = "windows")]

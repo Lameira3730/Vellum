@@ -305,13 +305,11 @@ impl SnapshotControls {
     fn finish_backup(&self, owner: &str, operation_id: &str) {
         if let Ok(mut state) = self.0.lock()
             && let Some(operation) = state.backups.remove(operation_id)
-        {
-            if operation.owner == owner
+            && operation.owner == owner
                 && let Some(snapshot) = state.snapshots.get_mut(&operation.snapshot_id)
             {
                 snapshot.consuming = false;
             }
-        }
     }
     fn begin(&self, owner: &str) -> Result<String, String> {
         let mut state = self.0.lock().map_err(|_| "Snapshot control unavailable")?;
