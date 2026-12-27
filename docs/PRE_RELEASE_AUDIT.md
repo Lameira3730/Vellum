@@ -1,8 +1,42 @@
 # Vellum — Comprehensive Pre-Release Audit (v0.9.0)
 
-> **Scope:** Phase 1 — Audit Only. No application source code was modified, no files were deleted, no versions were changed, and no commits were made.
+> **Scope:** Phase 1 Audit + Safe Pre-Release Cleanup Status.
 > **Date:** 2026-12-27
 > **Target release:** `v0.9.0` (beta)
+
+---
+
+## 0. Cleanup Pass Resolution Status
+
+A local recoverable checkpoint commit (`47e254a`, branch `checkpoint/pre-cleanup`) was created prior to any deletions or edits. No project license was added, no versions were bumped, and nothing was pushed to GitHub.
+
+| Audit Item | Status | Summary of Action Taken |
+| --- | --- | --- |
+| **C-3** Failing persistence boundary test | **Resolved** | Routed `plugin:notification\|notify` through `src/data/persistenceInvoke.ts` in `src/data/reminders.ts`. All **161/161** Node tests now pass. |
+| **H-2** Broken theme catalog & Miffy artifact | **Resolved** | Cleared `public/themes/catalog.json` to `[]`, replaced the Miffy test with an original self-contained synthetic `.veltheme` fixture in `src-tauri/src/themes.rs`, and deleted `artifacts/miffy-strawberry-milk.veltheme`. |
+| **H-5** Verbose production debug logging | **Resolved** | Removed noisy `eprintln!` traces (gating remaining discovery diagnostics behind `cfg!(debug_assertions)` without exposing paths) and gated frontend `console.info`/`console.warn` logs behind `import.meta.env?.DEV`. |
+| **M-1** Misplaced `@layer community-theme` scrollbar rule | **Resolved** | Moved `.settings-content` scrollbar rules into `@layer vellum-default` in `src/App.css`. |
+| **M-2** Rust Clippy warnings | **Mostly resolved** | Safe mechanical fixes reduced warnings from **86** (78 lib) to **15** (7 lib, 8 test-only) after also removing unused `mut` in `library_control.rs`. Remaining warnings (`too_many_arguments`, `possible_missing_else`, `if_same_then_else`, test-only `cloned_ref_to_slice_refs` / `option_map_unit_fn`) are intentionally left untouched to avoid risky logic changes. |
+| **M-3** Stray files, template assets & `.gitignore` | **Resolved** | Removed `src/assets/react.svg`, `public/tauri.svg`, `public/vite.svg`, `vellum-snippet-test.css`, empty `src-tauri/src-tauri/`, and `.DS_Store` files. Preserved `vellum-icon.png` in `assets/branding/vellum-icon.png`, added `public/vellum-icon.png` favicon, updated `index.html` title to `Vellum`, and updated `.gitignore`. |
+| **M-4** Outdated docs & starter README | **Resolved** | Rewrote `README.md` with features, commands, macOS/Windows status, and third-party licensing inventory; added `CONTRIBUTING.md` and `SECURITY.md`; updated `AGENTS.md`, `docs/ARCHITECTURE.md`, and `docs/ROADMAP.md`. |
+| **L-4** Manual harnesses in `tests/` | **Resolved** | Moved `measureNoteImageSwitch.mjs` and `pdfViewerHarness.html` into `tests/manual/`. |
+| **C-1** `pdfjs-dist` advisory (`GHSA-hq66-cqwq-w95j`) | **Remaining** | Deferred (breaking major upgrade to `pdfjs-dist@6.x` requires dedicated PDF viewer regression testing). |
+| **C-2** `"csp": null` in `tauri.conf.json` | **Remaining** | Deferred (requires testing on both macOS WebKit and Windows WebView2). |
+| **H-1** Windows `restore_library_backup` parity | **Remaining** | Documented accurately in `README.md` and `docs/ROADMAP.md` as a beta limitation. |
+| **H-3** Project `LICENSE`, CI workflows, `Cargo.toml` metadata | **Remaining** | Pending maintainer license choice and GitHub Actions setup. |
+| **H-4 / L-2** Release commit & version bump to `0.9.0` | **Remaining** | Deferred until maintainer cuts the `v0.9.0` beta tag. |
+| **M-5** Oversized modules | **Remaining** | Deferred post-`v0.9.0` refactoring. |
+
+### Post-Cleanup Validation Results
+
+| Check | Result |
+| --- | --- |
+| `npm run build` | **PASS** (exit 0; built in 339ms; Vite chunk-size note for `index` bundle >500 kB) |
+| Frontend unit tests (`node --experimental-strip-types --test ...`) | **PASS** — **161 passed, 0 failed** |
+| `cargo check` | **PASS** (0 warnings after `library_control.rs` fix) |
+| `cargo test` | **PASS** — **156 passed, 0 failed, 1 ignored** |
+| `cargo clippy --all-targets` | **15 warnings** (down from 86: 7 lib, 8 test-only) |
+| `git diff --check` | **PASS** (exit 0) |
 
 ---
 

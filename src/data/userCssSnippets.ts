@@ -129,10 +129,12 @@ export async function applyUserCssSnippets(
   const nextCss = buildUserCssSnippetsStylesheet(snippets, preferences, contentsById);
   style.textContent = nextCss;
   document.head.append(style);
-  console.info("[css-snippets] applied", {
-    enabledIds: enabled.map((item) => item.id),
-    bytes: nextCss.length,
-  });
+  if (typeof import.meta !== "undefined" && import.meta.env?.DEV) {
+    console.info("[css-snippets] applied", {
+      enabledIds: enabled.map((item) => item.id),
+      bytes: nextCss.length,
+    });
+  }
   const failure = activeContents.find((result) => result.error);
   if (failure?.error) throw failure.error;
 }

@@ -18,7 +18,6 @@ The product must prioritize simplicity, ownership, portability, performance, and
 - SQLite
 - CodeMirror 6
 - PDF.js
-- Zustand
 - CSS custom properties
 - Lucide icons
 

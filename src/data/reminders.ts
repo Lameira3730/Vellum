@@ -1,5 +1,5 @@
 import { invoke } from "./persistenceInvoke.ts";
-import { invoke as tauriInvoke, isTauri } from "@tauri-apps/api/core";
+import { isTauri } from "@tauri-apps/api/core";
 import { isPermissionGranted, onAction, registerActionTypes, requestPermission } from "@tauri-apps/plugin-notification";
 import { currentPlatform } from "../platform";
 
@@ -71,7 +71,7 @@ export async function showDesktopNotification(title: string, body: string, onCli
     }
     // Invoke the plugin's native Rust command directly so delivery failures are observable here.
     const systemSound = sound ? (currentPlatform() === "windows" ? "Default" : "Ping") : undefined;
-    await tauriInvoke<void>("plugin:notification|notify", { options: { title, body, ...(id === undefined ? {} : { id, actionTypeId: reminderActionType }), ...(systemSound ? { sound: systemSound } : {}) } });
+    await invoke<void>("plugin:notification|notify", { options: { title, body, ...(id === undefined ? {} : { id, actionTypeId: reminderActionType }), ...(systemSound ? { sound: systemSound } : {}) } });
     return { status: "sent" };
   } catch (error) {
     if (id !== undefined) notificationActions.delete(id);

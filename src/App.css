@@ -3039,7 +3039,7 @@ button.task-meta-chip-trigger { cursor: pointer; }
 @media (max-width: 700px) { .configuration-schemes-settings .scheme-export-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .configuration-schemes-settings .scheme-export-meta { grid-template-columns: 1fr; } .configuration-schemes-settings .scheme-installed-row { grid-template-columns: minmax(0, 1fr) auto auto; } .configuration-schemes-settings .scheme-installed-row > span { grid-column: 1 / -1; } .scheme-preview-overlay { padding: 12px; } }
 
 /* Keep the modal's scrollbar compact while allowing themes to target this semantic surface. */
-@layer community-theme {
+@layer vellum-default {
   .settings-content::-webkit-scrollbar { width: 5px; height: 5px; }
   .settings-content::-webkit-scrollbar-track { background: transparent; }
   .settings-content::-webkit-scrollbar-thumb { border: 0; border-radius: 99px; background: color-mix(in srgb, var(--text-tertiary) 45%, transparent); }

@@ -180,10 +180,8 @@ export default function App() {
   }, [platform]);
   useEffect(() => {
     let active = true;
-    console.info("[theme-catalog] initial theme load started");
     void listInstalledThemes().then((items) => {
       if (!active) return;
-      console.info("[theme-catalog] initial theme load succeeded", items.map((item) => item.id));
       setInstalledThemes(items);
     }).catch((reason) => {
       console.error("[theme-catalog] initial theme load failed", reason);
@@ -550,7 +548,6 @@ export default function App() {
         directory: false,
         filters: [{ name: "Vellum Theme", extensions: ["veltheme"] }],
       });
-      console.info("[theme-import] picker returned path:", selectedPath);
       if (!selectedPath) { setAppearanceMessage("Theme import cancelled: no file was selected."); return; }
       if (Array.isArray(selectedPath)) { setAppearanceMessage("Theme import expected one package but the picker returned multiple paths."); return; }
       if (!selectedPath.toLocaleLowerCase().endsWith(".veltheme")) {
@@ -560,9 +557,7 @@ export default function App() {
       setPackagePreview(null);
       setPackageImportLoading(true);
       setAppearanceMessage("Inspecting theme package…");
-      console.info("[theme-import] invoking inspect_theme_package with path", selectedPath);
       const details = await themePackages.inspect(selectedPath);
-      console.info("[theme-import] package validated", details.manifest.id, details.manifest.themeVersion);
       setPackagePreview({ path: selectedPath, details });
       setImportScheme(false);
       setActivateAfterInstall(false);
@@ -581,9 +576,7 @@ export default function App() {
   ) => {
     await themePackages.install(path, replace, shouldImportScheme && details.hasScheme);
     if (shouldImportScheme && details.hasScheme) window.dispatchEvent(new Event("vellum:configuration-schemes-changed"));
-    console.info("[theme-import] extraction committed", { id: details.manifest.id, replace });
     const updated = await listInstalledThemes();
-    console.info("[theme-import] gallery refreshed", updated.map((item) => item.id));
     setInstalledThemes(updated);
     if (shouldActivate) setActiveThemeId(details.manifest.id);
     setPackagePreview(null);
@@ -600,7 +593,6 @@ export default function App() {
     if (!packagePreview) return;
     const { path, details } = packagePreview;
     const duplicate = installedThemes.some((item) => item.id === details.manifest.id);
-    console.info("[theme-import] install requested", { id: details.manifest.id, duplicate, replace: duplicate });
     if (duplicate) {
       setPendingThemeReplacement({ path, details, activateAfterInstall, importScheme });
       setPackagePreview(null);
@@ -610,7 +602,6 @@ export default function App() {
       await commitThemeInstall(path, details, false, activateAfterInstall, importScheme);
     } catch (reason) {
       if (isDuplicateThemeError(reason)) {
-        console.warn("[theme-import] backend detected duplicate theme id; prompting for replacement", details.manifest.id);
         setPendingThemeReplacement({ path, details, activateAfterInstall, importScheme });
         setPackagePreview(null);
         return;
@@ -624,7 +615,6 @@ export default function App() {
     const { path, details, activateAfterInstall: shouldActivate, importScheme: shouldImportScheme } = pendingThemeReplacement;
     setThemeReplacementRunning(true);
     try {
-      console.info("[theme-import] replacement confirmed", { id: details.manifest.id });
       await commitThemeInstall(path, details, true, shouldActivate, shouldImportScheme);
     } catch (reason) {
       console.error("[theme-import] replacement failed", { id: details.manifest.id, reason });

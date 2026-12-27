@@ -197,27 +197,24 @@ export async function listInstalledThemes(deps: ListThemesDeps = {}): Promise<In
   try {
     const bundled = await (deps.loadBundledThemes ? deps.loadBundledThemes() : loadBundledCatalogThemes());
     themes.push(...bundled);
-    console.info("[theme-catalog] bundled themes loaded", bundled.map((item) => item.id));
+    if (typeof import.meta !== "undefined" && import.meta.env?.DEV) console.info("[theme-catalog] bundled themes loaded", bundled.map((item) => item.id));
   } catch (reason) {
-    console.warn("[theme-catalog] bundled catalog load failed", reason);
+    if (typeof import.meta !== "undefined" && import.meta.env?.DEV) console.warn("[theme-catalog] bundled catalog load failed", reason);
   }
 
   const hasTauriRuntime = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
   if (!deps.loadUserThemes && typeof window !== "undefined" && !hasTauriRuntime) {
-    console.info("[theme-discovery] skipping list_user_themes outside Tauri runtime");
     return themes;
   }
 
   try {
-    console.info("[theme-discovery] invoking list_user_themes");
     const userThemes = await (deps.loadUserThemes
       ? deps.loadUserThemes()
       : invoke<UserThemeRecord[]>("list_user_themes"));
-    console.info("[theme-discovery] list_user_themes returned", userThemes.map((item) => item.manifest?.id));
     for (const record of userThemes) {
       const installed = buildUserInstalledTheme(record, deps.toAssetUrl ?? convertFileSrc);
       if (!installed) {
-        console.warn("[theme-discovery] skipping user theme with invalid manifest fields", record.manifest?.id);
+        if (typeof import.meta !== "undefined" && import.meta.env?.DEV) console.warn("[theme-discovery] skipping user theme with invalid manifest fields", record.manifest?.id);
         continue;
       }
       const previous = themes.findIndex((item) => item.id === installed.id);
@@ -229,7 +226,7 @@ export async function listInstalledThemes(deps: ListThemesDeps = {}): Promise<In
     throw reason;
   }
 
-  console.info("[theme-catalog] refreshed", { total: themes.length, ids: themes.map((item) => item.id) });
+  if (typeof import.meta !== "undefined" && import.meta.env?.DEV) console.info("[theme-catalog] refreshed", { total: themes.length, ids: themes.map((item) => item.id) });
   return themes;
 }
 

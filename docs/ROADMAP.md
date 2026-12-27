@@ -9,32 +9,34 @@
 - [x] Contextual Space Home navigation
 - [x] Semantic grayscale themes and appearance foundation
 - [x] Reusable primitives and command palette foundation
-- [ ] Replace temporary development data with local services
+- [x] Replace temporary development data with local services
 
 ## Milestone 2 — Local Persistence
 
 - [x] Platform-aware application data directory
-- [x] Versioned SQLite migration foundation with foreign keys
+- [x] Versioned SQLite migrations with foreign keys (`CURRENT_SCHEMA_VERSION = 13`)
 - [x] Local Space creation, listing, rename/update, archive/restore/delete commands
 - [x] Most-recent Space preference
-- [x] Versioned workspace-layout schema preparation
-- [x] Document storage-mode and content-hash schema preparation
-- [ ] Space-management contextual controls and archive browser
+- [x] Versioned workspace-layout and named workspaces persistence
+- [x] Document storage-mode and content-hash schema and library services
+- [x] Space folders, tags, favorites, and contextual management controls
 
-## Next milestones
+## Implemented Core Milestones
 
-1. Space browser data, Markdown files, and notes management.
-2. Recursive workspace layout and pane lifecycle.
-3. PDF ingestion/reader and Markdown/PDF references.
-4. Tasks, calendar, study tracking, statistics, and portability.
+- [x] Space browsers, real Markdown note files, note templates, and wiki-links/backlinks
+- [x] Recursive split-pane workspace layout with pane-local tabs and history
+- [x] PDF ingestion, integrated PDF.js reader, annotations, and Markdown/PDF references
+- [x] Tasks, calendar with recurrence, reminders, native notifications, study tracking, and statistics
+- [x] Managed/referenced document library with SHA-256 deduplication and recovery settings
+- [x] `.vel` Space export/import, `.velbackup` backup/restore (restore currently macOS-only), `.veltheme` packages, `.velsnippet` snippets, and `.velscheme` configuration schemes
 
-## Future portability milestone
+## Pre-Release (`v0.9.0` Beta) Remaining Items
 
-- [ ] Managed and referenced document-library services with SHA-256 duplicate detection
-- [ ] Storage location, migration, usage, cache, and missing-file recovery settings
-- [ ] Versioned ZIP-based `.vel` Space export and complete backup
-- [ ] Validated staged import with conflict handling and recovery
-- [ ] Open-format Markdown, JSON, CSV, ICS, and original-file export
+- [ ] Upgrade `pdfjs-dist` to resolve `GHSA-hq66-cqwq-w95j`
+- [ ] Configure explicit offline Content Security Policy in `src-tauri/tauri.conf.json`
+- [ ] Windows validation and `restore_library_backup` parity (or document beta limitation)
+- [ ] Add GitHub Actions CI for macOS and Windows
+- [ ] Select project license and bump manifests to `0.9.0` at release time
 
 ## Milestone 3 workspace requirements
 

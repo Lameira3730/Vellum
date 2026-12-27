@@ -4,8 +4,8 @@
 
 The desktop application uses Tauri 2 with a React/TypeScript frontend and a Rust host. The Tauri window is custom-decorated so the React shell can align macOS traffic-light controls with the Figma reference.
 
-The frontend currently has one composition root in src/App.tsx and semantic CSS tokens in src/App.css.
-Persistent application data is accessed through typed Rust commands in `src/data/spaces.ts`.
+The frontend uses `src/App.tsx` as its primary composition root and semantic CSS tokens in `src/App.css`.
+Persistent application data is accessed through typed Rust commands wrapped by domain repositories in `src/data/` (routing mutations through `src/data/persistenceInvoke.ts` so snapshot/backup preparation can coordinate writers).
 
 Appearance preferences are stored independently at `appearance.global` in `app_preferences` and
 restored before native appearance is applied. The Tauri window is transparent so native materials can
@@ -37,10 +37,11 @@ Appearance is a presentation layer independent of dashboard layouts, sidebar set
 
 Theme packages and optional configuration schemes are portable, versioned, and usable fully offline. A scheme can include dashboard layouts, sidebar settings, and view preferences without personal content. Import must support selecting appearance, assets, and configuration separately. Validate manifests and relative asset paths, reject unauthorized network or filesystem references, and keep installed packages isolated from application data. Theme preview and installation need a safe fallback and a way to restore the default appearance. Recovery controls must remain reachable outside theme-controlled styling.
 
-The bundled community-theme proof of concept is catalogued in `public/themes/catalog.json` and loaded
-through `src/data/themes.ts`. Its manifest lists local CSS and assets; the loader rejects imports,
-remote URLs, traversal paths, and undeclared assets. Theme CSS remains presentation-only. The active
-theme ID and user appearance overrides share the versioned `appearance.global` preference.
+Bundled themes are catalogued in `public/themes/catalog.json` (currently empty by default) and loaded
+through `src/data/themes.ts`. User-installed themes are discovered from the application-data `themes`
+directory. Theme manifests list local CSS and assets; the loader rejects imports, remote URLs,
+traversal paths, and undeclared assets. Theme CSS remains presentation-only. The active theme ID and
+user appearance overrides share the versioned `appearance.global` preference.
 
 User CSS snippets are stored independently in the application-data `snippets` directory. Rust validates
 UTF-8 CSS, rejects imports and resource URLs, and exposes only validated snippet contents. The frontend
@@ -59,15 +60,17 @@ the platform-resolved application-data `themes` directory. The asset protocol is
 directory. A selected `scheme.json` is copied into a separate configuration-schemes directory and is
 never applied over existing view preferences or dashboard layouts during theme installation.
 
-The initial versioned migration creates:
+The database uses transactional, append-only versioned migrations currently at
+`CURRENT_SCHEMA_VERSION = 13` (see `src-tauri/src/persistence.rs`). Early migrations established:
 
 - `spaces` and optional `space_collections`
-- document metadata plus Space associations
-- tasks, calendar events, and study sessions
-- versioned `workspace_layouts`
-- application preferences, including the most recently active Space
+- document metadata (`storage_mode` `managed`/`referenced`, `content_hash`, `source_metadata_json`) plus Space associations
+- tasks, calendar events (including recurrence), reminders, and study sessions/goals
+- versioned `workspace_layouts` and named workspaces
+- tags, favorites, PDF annotations, note templates, and application preferences
 
-Migration v2 adds `documents.storage_mode` (`managed` or `referenced`), `content_hash`, and `source_metadata_json`. The hash is indexed rather than unique: it supports duplicate detection while allowing the future importer to choose whether identical sources should share a document record. No hash or file ingestion is executed until document-library work begins.
+Later migrations evolved study tracking, workspace management, planning/reminders, tags, templates, and
+backup/snapshot metadata without rewriting historical migration steps.
 
 Every connection enables SQLite foreign keys and related writes use transactions. IDs are UUIDs, stored
 paths are relative where Vellum manages content, and external paths remain references rather than copies.
