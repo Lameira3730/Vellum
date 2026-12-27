@@ -1581,7 +1581,7 @@ mod tests {
             "included"
         );
         assert_eq!(
-            built.resources["resources/notes/".to_owned() + &note.id + ".md"],
+            built.resources[&("resources/notes/".to_owned() + &note.id + ".md")],
             format!("notes/{relative_note_path}")
         );
         assert_eq!(
