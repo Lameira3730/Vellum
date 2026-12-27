@@ -10,6 +10,8 @@
     "opener:default",
     "dialog:default",
     "notification:default",
+    "updater:default",
+    "process:allow-restart",
     "core:webview:deny-create-webview",
     "core:webview:deny-create-webview-window",
     "core:window:deny-create"

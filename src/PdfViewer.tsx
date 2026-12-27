@@ -187,7 +187,11 @@ export default function PdfViewer({ documentId, title, active = true, readingSta
       try {
         const bytes = await documentsRepository.read(documentId);
         if (!active) return;
-        loadingTask.current = getDocument({ data: bytes });
+        loadingTask.current = getDocument({
+          data: bytes,
+          // PDF.js 6.x removed eval/new Function support; keep scripting disabled.
+          enableScripting: false,
+        } as Parameters<typeof getDocument>[0]);
         pdf.current = await loadingTask.current.promise;
         if (!active) return;
         setPageCount(pdf.current.numPages);
@@ -206,8 +210,10 @@ export default function PdfViewer({ documentId, title, active = true, readingSta
       releaseAllPages();
       const currentPdf = pdf.current;
       pdf.current = null;
-      void (currentPdf ? currentPdf.destroy() : loadingTask.current?.destroy());
+      const task = loadingTask.current;
       loadingTask.current = null;
+      void currentPdf?.cleanup(false);
+      void task?.destroy();
     };
   }, [documentId]);
 

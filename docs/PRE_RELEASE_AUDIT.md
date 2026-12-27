@@ -20,22 +20,22 @@ A local recoverable checkpoint commit (`47e254a`, branch `checkpoint/pre-cleanup
 | **M-3** Stray files, template assets & `.gitignore` | **Resolved** | Removed `src/assets/react.svg`, `public/tauri.svg`, `public/vite.svg`, `vellum-snippet-test.css`, empty `src-tauri/src-tauri/`, and `.DS_Store` files. Preserved `vellum-icon.png` in `assets/branding/vellum-icon.png`, added `public/vellum-icon.png` favicon, updated `index.html` title to `Vellum`, and updated `.gitignore`. |
 | **M-4** Outdated docs & starter README | **Resolved** | Rewrote `README.md` with features, commands, macOS/Windows status, and third-party licensing inventory; added `CONTRIBUTING.md` and `SECURITY.md`; updated `AGENTS.md`, `docs/ARCHITECTURE.md`, and `docs/ROADMAP.md`. |
 | **L-4** Manual harnesses in `tests/` | **Resolved** | Moved `measureNoteImageSwitch.mjs` and `pdfViewerHarness.html` into `tests/manual/`. |
-| **C-1** `pdfjs-dist` advisory (`GHSA-hq66-cqwq-w95j`) | **Remaining** | Deferred (breaking major upgrade to `pdfjs-dist@6.x` requires dedicated PDF viewer regression testing). |
-| **C-2** `"csp": null` in `tauri.conf.json` | **Remaining** | Deferred (requires testing on both macOS WebKit and Windows WebView2). |
+| **C-1** `pdfjs-dist` advisory (`GHSA-hq66-cqwq-w95j`) | **Resolved** | Upgraded `pdfjs-dist` to `^6.5.438` (`npm audit` now reports **0 vulnerabilities**), updated `src/PdfViewer.tsx` teardown to use `loadingTask.destroy()` + `cleanup(false)`, kept the worker bundled locally, and explicitly set `enableScripting: false`. PDF.js 6.x removes `eval`/`new Function` support entirely. |
+| **C-2** `"csp": null` in `tauri.conf.json` | **Resolved** | Replaced `null` with an explicit restrictive production `csp` (no `unsafe-eval`, no remote scripts, no arbitrary `connect-src`, `object-src 'none'`, `frame-src 'none'`, `form-action 'none'`) and isolated dev-server origins in `devCsp`. Static `assetProtocol.scope` remains `[]` (dynamically scoped to the themes directory in Rust). Added `tests/securityHardening.test.mjs`. |
 | **H-1** Windows `restore_library_backup` parity | **Remaining** | Documented accurately in `README.md` and `docs/ROADMAP.md` as a beta limitation. |
 | **H-3** Project `LICENSE`, CI workflows, `Cargo.toml` metadata | **Remaining** | Pending maintainer license choice and GitHub Actions setup. |
 | **H-4 / L-2** Release commit & version bump to `0.9.0` | **Remaining** | Deferred until maintainer cuts the `v0.9.0` beta tag. |
 | **M-5** Oversized modules | **Remaining** | Deferred post-`v0.9.0` refactoring. |
 
-### Post-Cleanup Validation Results
+### Post-Security-Hardening Validation Results
 
 | Check | Result |
 | --- | --- |
-| `npm run build` | **PASS** (exit 0; built in 339ms; Vite chunk-size note for `index` bundle >500 kB) |
-| Frontend unit tests (`node --experimental-strip-types --test ...`) | **PASS** — **161 passed, 0 failed** |
-| `cargo check` | **PASS** (0 warnings after `library_control.rs` fix) |
+| `npm run build` | **PASS** (exit 0; built in 328ms with `pdfjs-dist@6.5.438`) |
+| Frontend unit tests (`node --experimental-strip-types --test ...`) | **PASS** — **164 passed, 0 failed** (includes 3 new tests in `tests/securityHardening.test.mjs`) |
+| `npm audit` | **PASS** — **0 vulnerabilities** |
+| `cargo check` | **PASS** (0 warnings) |
 | `cargo test` | **PASS** — **156 passed, 0 failed, 1 ignored** |
-| `cargo clippy --all-targets` | **15 warnings** (down from 86: 7 lib, 8 test-only) |
 | `git diff --check` | **PASS** (exit 0) |
 
 ---

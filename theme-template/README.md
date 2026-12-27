@@ -89,3 +89,11 @@ Library backup exposes `.library-backup-settings`, `.library-backup-limit-note`,
 Unavailable workspace resources use the `.unavailable-resource` selector alongside `.pane-empty`.
 
 Space creation and import use `.space-add-menu` and `.space-add-popover`. Document recovery actions use `.document-locate` and `.document-recover-root`; unavailable document rows retain `.document-row` and `.list-detail`.
+
+## Native Updater & About Selectors
+
+Community themes and CSS snippets can style the update modal and Settings > About controls inside `@layer community-theme` or `@layer user-css-snippets`:
+
+- **Tokens:** `--update-progress-bg`, `--update-progress-fill`, `--update-notes-bg`, `--update-error-ink`
+- **Modal selectors:** `[data-vellum="update-modal-backdrop"]`, `[data-vellum="update-modal"]`, `[data-vellum="update-modal-header"]`, `[data-vellum="update-modal-versions"]`, `[data-vellum="update-modal-notes"]`, `[data-vellum="update-modal-status"]`, `[data-vellum="update-progress-track"]`, `[data-vellum="update-progress-bar"]`, `[data-vellum="update-modal-error"]`, `[data-vellum="update-modal-actions"]`, `[data-vellum="update-later-button"]`, `[data-vellum="update-install-button"]`
+- **Settings > About selectors:** `[data-vellum="settings-about"]`, `[data-vellum="about-header"]`, `[data-vellum="about-version"]`, `[data-vellum="about-updates"]`, `[data-vellum="about-auto-check"]`, `[data-vellum="about-last-checked"]`, `[data-vellum="about-update-status"]`, `[data-vellum="about-update-error"]`, `[data-vellum="about-check-updates"]`, `[data-vellum="about-open-update"]`, `[data-vellum="about-links"]`

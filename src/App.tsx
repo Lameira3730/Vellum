@@ -26,6 +26,9 @@ import CalendarView from "./CalendarView";
 import DashboardView from "./DashboardView";
 import StatisticsView from "./StatisticsView";
 import LibraryRestoreDialog from "./LibraryRestoreDialog";
+import UpdateModal from "./UpdateModal";
+import AboutSettings from "./AboutSettings";
+import { updateService } from "./data/updater";
 import { invoke } from "./data/persistenceInvoke.ts";
 import PdfViewer from "./PdfViewer";
 import InlineResourceRename from "./InlineResourceRename";
@@ -188,6 +191,10 @@ export default function App() {
       if (active) setAppearanceMessage("Could not load local themes: " + message(reason));
     }).finally(() => { if (active) setThemesReady(true); });
     return () => { active = false; };
+  }, []);
+  useEffect(() => {
+    void updateService.initialize();
+    return () => { void updateService.dispose(); };
   }, []);
   useEffect(() => {
     let active = true;
@@ -759,6 +766,7 @@ export default function App() {
     {exportSpace && <SpaceExportDialog space={exportSpace} platform={platform} close={() => setExportSpace(null)} />}
     {backupDialogOpen && <LibraryBackupDialog platform={platform} close={() => setBackupDialogOpen(false)} />}
     {restoreDialogOpen && <LibraryRestoreDialog platform={platform} close={() => setRestoreDialogOpen(false)} />}
+    <UpdateModal />
     {createOpen && <Modal close={() => setCreateOpen(false)}><header><h2>Create Space</h2><button className="icon-button" onClick={() => setCreateOpen(false)}><X size={16} /></button></header><form className="compact-form" onSubmit={create}><label htmlFor="space-name">Name</label><input id="space-name" autoFocus value={name} onChange={(event) => setName(event.target.value)} />{createSpaceError && <p className="form-error" role="alert">Could not create Space: {createSpaceError}</p>}{folderTarget && <p className="form-hint">This Space will be created inside {spaceFolderState.folders.find((folder) => folder.id === folderTarget)?.name ?? "the selected folder"}.</p>}<div className="dialog-actions"><button type="button" className="button quiet" onClick={() => { setCreateOpen(false); setFolderTarget(null); }}>Cancel</button><button className="button">Create Space</button></div></form></Modal>}
     {packageImportLoading && <Modal close={() => undefined}><header><h2>Validating theme</h2></header><div className="theme-import-loading" role="status">Checking package files and manifest…</div></Modal>}
     {packagePreview && <Modal close={() => setPackagePreview(null)}><header><h2>Install theme</h2><button className="icon-button" onClick={() => setPackagePreview(null)} aria-label="Close"><X size={16} /></button></header><div className="theme-import-dialog"><img className="theme-import-preview" src={packagePreviewUrl || installedThemes.find((item) => item.id === packagePreview.details.manifest.id)?.previewUrl || "/themes/vellum-preview.png"} alt="Theme interface preview" /><div className="theme-import-metadata"><strong>{packagePreview.details.manifest.name}</strong><span>By {packagePreview.details.manifest.author}</span><span>Version {packagePreview.details.manifest.themeVersion}</span></div><label className="theme-import-check"><input type="checkbox" checked={activateAfterInstall} onChange={(event) => setActivateAfterInstall(event.target.checked)} />Activate after installation</label>{packagePreview.details.hasScheme && <label className="theme-import-check"><input type="checkbox" checked={importScheme} onChange={(event) => setImportScheme(event.target.checked)} />Import configuration scheme separately</label>}<div className="dialog-actions"><button className="button quiet" onClick={() => setPackagePreview(null)}>Cancel</button><button className="button" onClick={() => void installTheme()}>Install theme</button></div></div></Modal>}
@@ -1116,7 +1124,7 @@ function Global({ view, spaces, loading, create, select, shortcutPreferences, sa
         {settingsSection === "storage" && <StorageSettings openSpace={openStorageSpace} />}
         {settingsSection === "backup" && <section className="setting-group library-backup-settings"><div className="appearance-section-heading"><div><h2>Backup &amp; Restore</h2><p>Create or restore a portable backup of your library.</p></div><div className="theme-actions"><button className="button quiet" disabled={platform !== "macos" || settingsCloseBlocked} onClick={() => window.dispatchEvent(new Event("vellum:open-restore-dialog"))}>Restore backup…</button><button className="button" disabled={platform !== "macos" || settingsCloseBlocked} onClick={() => window.dispatchEvent(new Event("vellum:open-backup-dialog"))}>Create backup…</button></div></div><p className="library-backup-limit-note">Referenced external documents are not copied automatically. The previous library is retained after a restore.</p>{platform !== "macos" && <p className="appearance-note" role="status">Library backup creation and restore are currently available on macOS only.</p>}</section>}
         {settingsSection === "configuration" && <ConfigurationSchemesSettings spaces={spaces} shortcuts={shortcutPreferences} onBusyChange={onSettingsBusyChange} />}
-        {settingsSection === "about" && <section className="setting-group settings-about"><h2>Vellum</h2><p>A space for thought.</p><span>Offline-first study and knowledge workspace.</span></section>}
+        {settingsSection === "about" && <AboutSettings />}
       </div>
     </div>
   </SettingsModal> : null;

@@ -1,0 +1,27 @@
+name: Feature Request
+description: Suggest a focused improvement compatible with Vellum's offline-first design
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or motivation
+      description: What workflow or study task could be improved?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Describe the minimal solution you have in mind.
+    validations:
+      required: true
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Scope check
+      options:
+        - label: Works fully offline without accounts, cloud sync, or telemetry
+          required: false
+        - label: Applicable on both macOS and Windows
+          required: false
