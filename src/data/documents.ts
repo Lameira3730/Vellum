@@ -10,6 +10,7 @@ export type ManagedDocument = {
   replacement: boolean;
   fileType: string;
   size: number;
+  contentHash: string | null;
   createdAt: number;
   updatedAt: number;
 };

@@ -16,7 +16,7 @@ if (manifest.version !== expectedVersion && manifest.version !== tagName) {
   errors.push(`manifest.version is "${manifest.version}", expected "${expectedVersion}".`);
 }
 
-const requiredTargets = ["darwin-aarch64", "darwin-x86_64", "windows-x86_64"];
+const requiredTargets = ["darwin-aarch64", "darwin-x86_64", "windows-x86_64", "windows-i686"];
 const expectedPrefix = `https://github.com/Lameira3730/vellum/releases/download/${tagName}/`;
 
 for (const target of requiredTargets) {

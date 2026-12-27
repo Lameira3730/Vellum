@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 Initial public beta release of Vellum.
 
 ### Added
+- **Global Library:** Browse notes and deduplicated documents across Spaces with search, filters, favorites, tags, destination selection, and existing resource actions.
 - **Local-first Spaces & workspaces:** Independent Spaces organized in folders, recursive split-pane workspaces, pane-local tabs, tab history, drag-and-drop reordering, and per-Space persisted layouts.
 - **Markdown editor & note linking:** Plain Markdown files on disk powered by CodeMirror 6 with Source, Live Preview, and Reading modes, wiki-links, backlinks, KaTeX math, syntax-highlighted code blocks, tables, checklists, note templates, and local image attachments.
 - **PDF viewer & annotations:** Integrated PDF.js (`^6.5.438`) reader with locally bundled worker, scripting disabled, page-relative highlights/underlines/comments, persistent reading state, and portable PDF page references.
@@ -20,6 +21,7 @@ Initial public beta release of Vellum.
 - **Open-source & CI/release foundation:** GNU GPL-3.0-only `LICENSE`, `THIRD_PARTY_NOTICES.md`, `CONTRIBUTING.md`, `SECURITY.md`, `docs/RELEASING.md`, GitHub issue/PR templates, and pinned GitHub Actions CI and tag-based draft release workflows.
 
 ### Changed
+- Restored each Space's last-opened workspace when switching back to that Space, with a safe fallback to its Overview when the workspace is unavailable.
 - Replaced Vite/Tauri starter assets with Vellum branding and moved the canonical icon source to `assets/branding/vellum-icon.png`.
 - Cleared the broken bundled theme catalog entry and replaced the third-party `miffy-strawberry-milk.veltheme` test artifact with an original synthetic `.veltheme` fixture.
 - Gated verbose debug traces behind `cfg!(debug_assertions)` / `import.meta.env?.DEV`.

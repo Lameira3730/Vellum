@@ -204,6 +204,7 @@ pub struct ManagedDocument {
     pub replacement: bool,
     pub file_type: String,
     pub size: u64,
+    pub content_hash: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -248,6 +249,7 @@ struct StoredDocument {
     id: String,
     title: String,
     metadata: DocumentMetadata,
+    content_hash: String,
     created_at: i64,
     updated_at: i64,
 }
@@ -1520,7 +1522,7 @@ impl Repository {
     pub fn list_documents(&self, space_id: String) -> Result<Vec<ManagedDocument>, String> {
         let connection = self.connection()?;
         let mut statement = connection.prepare(
-            "SELECT d.id, sd.space_id, d.title, d.metadata_json, d.created_at, d.updated_at FROM documents d JOIN space_documents sd ON sd.document_id = d.id WHERE sd.space_id = ?1 AND d.kind = 'document' ORDER BY d.updated_at DESC",
+            "SELECT d.id, sd.space_id, d.title, d.metadata_json, d.content_hash, d.created_at, d.updated_at FROM documents d JOIN space_documents sd ON sd.document_id = d.id WHERE sd.space_id = ?1 AND d.kind = 'document' ORDER BY d.updated_at DESC",
         ).map_err(database_error)?;
         statement
             .query_map(params![space_id], |row| {
@@ -1556,8 +1558,9 @@ impl Repository {
                         .unwrap_or(false),
                     file_type: metadata.file_type,
                     size: metadata.size,
-                    created_at: row.get(4)?,
-                    updated_at: row.get(5)?,
+                    content_hash: row.get(4)?,
+                    created_at: row.get(5)?,
+                    updated_at: row.get(6)?,
                 })
             })
             .map_err(database_error)?
@@ -1623,6 +1626,7 @@ impl Repository {
                 id: id.clone(),
                 title: filename,
                 metadata,
+                content_hash: hash.clone(),
                 created_at: now(),
                 updated_at: now(),
             };
@@ -1819,12 +1823,12 @@ impl Repository {
         let _permit = self.write_permit()?;
         let title = validated_document_title(title)?;
         let connection = self.connection()?;
-        let row: Option<(String, String, String, i64, i64)> = connection.query_row(
-            "SELECT sd.space_id, d.metadata_json, d.title, d.created_at, d.updated_at FROM documents d JOIN space_documents sd ON sd.document_id = d.id WHERE d.id = ?1 AND d.kind = 'document' LIMIT 1",
+        let row: Option<(String, String, String, i64, i64, Option<String>)> = connection.query_row(
+            "SELECT sd.space_id, d.metadata_json, d.title, d.created_at, d.updated_at, d.content_hash FROM documents d JOIN space_documents sd ON sd.document_id = d.id WHERE d.id = ?1 AND d.kind = 'document' LIMIT 1",
             params![id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?)),
         ).optional().map_err(database_error)?;
-        let (space_id, metadata_json, _, created_at, _) =
+        let (space_id, metadata_json, _, created_at, _, content_hash) =
             row.ok_or_else(|| "Document not found.".to_string())?;
         let metadata: DocumentMetadata = serde_json::from_str(&metadata_json)
             .map_err(|error| format!("Invalid document metadata: {error}"))?;
@@ -1858,6 +1862,7 @@ impl Repository {
                 .unwrap_or(false),
             file_type: metadata.file_type,
             size: metadata.size,
+            content_hash,
             created_at,
             updated_at,
         })
@@ -1874,7 +1879,7 @@ impl Repository {
         let connection = self.connection()?;
         connection
             .query_row(
-                "SELECT id, title, metadata_json, created_at, updated_at FROM documents WHERE kind = 'document' AND storage_mode = 'managed' AND content_hash = ?1 LIMIT 1",
+                "SELECT id, title, metadata_json, content_hash, created_at, updated_at FROM documents WHERE kind = 'document' AND storage_mode = 'managed' AND content_hash = ?1 LIMIT 1",
                 params![hash],
                 |row| {
                     let metadata_json: String = row.get(2)?;
@@ -1885,8 +1890,9 @@ impl Repository {
                         id: row.get(0)?,
                         title: row.get(1)?,
                         metadata,
-                        created_at: row.get(3)?,
-                        updated_at: row.get(4)?,
+                        content_hash: row.get(3)?,
+                        created_at: row.get(4)?,
+                        updated_at: row.get(5)?,
                     })
                 },
             )
@@ -2916,6 +2922,7 @@ fn managed_document_for_space(document: StoredDocument, space_id: &str) -> Manag
         replacement: false,
         file_type: document.metadata.file_type,
         size: document.metadata.size,
+        content_hash: Some(document.content_hash),
         created_at: document.created_at,
         updated_at: document.updated_at,
     }
