@@ -125,7 +125,7 @@ export function isNewerVersion(candidate: string, current: string): boolean {
 function classifyCheckError(reason: unknown): { noRelease: boolean; message: string } {
   const text = reason instanceof Error ? reason.message : String(reason);
   if (/404|not found|no release|could not find|latest\.json/i.test(text)) {
-    return { noRelease: true, message: "No published update is available yet." };
+    return { noRelease: true, message: "No published release available." };
   }
   if (/network|dns|timed? ?out|offline|connection|failed to fetch|error sending request/i.test(text)) {
     return { noRelease: false, message: "Unable to check for updates while offline." };

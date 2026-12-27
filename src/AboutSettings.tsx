@@ -36,9 +36,21 @@ export default function AboutSettings() {
         <div className="about-identity">
           <h2>Vellum</h2>
           <p>A space for thought.</p>
-          <span className="about-meta" data-vellum="about-version">
-            Version {state.currentVersion !== "0.0.0" ? state.currentVersion : "0.9.0"} · GNU GPL-3.0-only
-          </span>
+          <div className="about-version-line">
+            <span className="about-meta" data-vellum="about-version">
+              Version {state.currentVersion !== "0.0.0" ? state.currentVersion : "0.9.0"} · GNU GPL-3.0-only
+            </span>
+            <button
+              type="button"
+              className="button quiet about-check-updates"
+              data-vellum="about-check-updates"
+              disabled={checking || busy}
+              onClick={() => void updateService.checkForUpdates({ manual: true })}
+            >
+              <RefreshCw size={13} className={checking ? "is-spinning" : undefined} />
+              <span>{checking ? "Checking…" : "Check for updates"}</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -73,16 +85,6 @@ export default function AboutSettings() {
             )}
           </div>
           <div className="theme-actions">
-            <button
-              type="button"
-              className="button quiet"
-              data-vellum="about-check-updates"
-              disabled={checking || busy}
-              onClick={() => void updateService.checkForUpdates({ manual: true })}
-            >
-              <RefreshCw size={14} />
-              <span>{checking ? "Checking…" : "Check for updates"}</span>
-            </button>
             {hasUpdate && (
               <button
                 type="button"

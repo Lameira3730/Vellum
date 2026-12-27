@@ -92,7 +92,62 @@ test("offline and no-release errors stay silent on startup and inform manual che
   });
   await noRelease.checkForUpdates({ manual: true });
   assert.equal(noRelease.getState().status, "up-to-date");
-  assert.match(noRelease.getState().message ?? "", /no published update/i);
+  assert.match(noRelease.getState().message ?? "", /no published release/i);
+});
+
+test("manual checks work with startup checks disabled, discover session releases, and reopen dismissed updates", async () => {
+  let checks = 0;
+  const service = new UpdateService({
+    isDesktop: () => true,
+    getCurrentVersion: async () => "0.9.0",
+    loadPreferences: async () => ({ version: 1, autoCheck: false, lastCheckedAt: null }),
+    savePreferences: async () => {},
+    checkForUpdate: async () => {
+      checks += 1;
+      return checks === 1 ? null : makeHandle({ version: "1.0.0" });
+    },
+  });
+
+  await service.initialize();
+  assert.equal(checks, 0);
+  await service.checkForUpdates({ manual: true });
+  assert.equal(checks, 1);
+  assert.equal(service.getState().message, "You're up to date.");
+  await service.checkForUpdates({ manual: true });
+  assert.equal(checks, 2);
+  assert.equal(service.getState().available?.version, "1.0.0");
+  assert.equal(service.getState().modalOpen, true);
+
+  service.dismissModal();
+  assert.equal(service.getState().modalOpen, false);
+  await service.checkForUpdates({ manual: true });
+  assert.equal(checks, 3);
+  assert.equal(service.getState().modalOpen, true);
+  assert.equal(service.getState().available?.version, "1.0.0");
+  await service.dispose();
+});
+
+test("manual network failure can be retried successfully in the same session", async () => {
+  let checks = 0;
+  const handle = makeHandle({ version: "1.0.0" });
+  const service = new UpdateService({
+    isDesktop: () => true,
+    getCurrentVersion: async () => "0.9.0",
+    savePreferences: async () => {},
+    checkForUpdate: async () => {
+      checks += 1;
+      if (checks === 1) throw new Error("network offline");
+      return handle;
+    },
+  });
+
+  await service.checkForUpdates({ manual: true });
+  assert.equal(service.getState().status, "failed");
+  await service.checkForUpdates({ manual: true });
+  assert.equal(checks, 2);
+  assert.equal(service.getState().status, "available");
+  assert.equal(service.getState().modalOpen, true);
+  await service.dispose();
 });
 
 test("downgrades and same-version responses are ignored and native handles are closed", async () => {

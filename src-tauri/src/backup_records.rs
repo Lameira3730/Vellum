@@ -1533,6 +1533,7 @@ mod tests {
     #[test]
     #[cfg(windows)]
     fn portable_library_records_serialize_without_private_backup_staging() {
+        use sha2::{Digest, Sha256};
         let parent = std::env::temp_dir().join(format!(
             "vellum-portable-records-{}",
             uuid::Uuid::new_v4()
@@ -1545,10 +1546,26 @@ mod tests {
             .save_note(note.id.clone(), "# Portable markdown\r\n".into())
             .unwrap();
 
+        let relative_note_path: String = repository
+            .connection()
+            .unwrap()
+            .query_row(
+                "SELECT relative_path FROM documents WHERE id=?1 AND kind='note'",
+                [&note.id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let note_bytes = std::fs::read(root.notes().join(&relative_note_path)).unwrap();
+        let inventory = vec![crate::managed_snapshot::ManagedFile {
+            path: format!("notes/{relative_note_path}"),
+            size: note_bytes.len() as u64,
+            sha256: format!("{:x}", Sha256::digest(&note_bytes)),
+        }];
+
         let built = crate::backup_manifest::build_manifest(
             &root.database(),
             root.path(),
-            &[],
+            &inventory,
             &[],
             &HashMap::new(),
             &[],
@@ -1561,7 +1578,20 @@ mod tests {
         assert_eq!(built.records["records/notes.json"]["items"][0]["id"], note.id);
         assert_eq!(
             built.records["records/notes.json"]["items"][0]["availability"],
-            "source-missing"
+            "included"
+        );
+        assert_eq!(
+            built.resources["resources/notes/".to_owned() + &note.id + ".md"],
+            format!("notes/{relative_note_path}")
+        );
+        assert_eq!(
+            built.manifest["files"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|entry| entry["path"] == format!("resources/notes/{}.md", note.id))
+                .unwrap()["sha256"],
+            format!("{:x}", Sha256::digest(&note_bytes))
         );
         drop(repository);
         std::fs::remove_dir_all(parent).unwrap();
