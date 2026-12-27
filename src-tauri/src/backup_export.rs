@@ -483,6 +483,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn complete_backup_archive_generation() {
         let parent =
             std::env::temp_dir().join(format!("vellum-backup-export-{}", uuid::Uuid::new_v4()));

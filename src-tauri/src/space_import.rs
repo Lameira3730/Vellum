@@ -2427,6 +2427,8 @@ mod tests {
             .unwrap();
         assert_eq!(binary_rows, 2);
         assert_eq!(binary_paths, 1);
+        drop(connection);
+        drop(repository);
         fs::remove_dir_all(root).unwrap();
     }
     #[test]

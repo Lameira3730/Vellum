@@ -1493,7 +1493,9 @@ mod tests {
                 {"kind":"preference","preferenceKey":format!("view.tasks.space.{missing}"),"spaceId":missing,"reason":"orphaned-space-scope"}
             ])
         );
+        #[cfg(unix)]
         let destination = parent.join("orphan-preferences.velbackup");
+        #[cfg(unix)]
         crate::backup_export::export_backup(
             &built,
             root.path(),
@@ -1502,15 +1504,21 @@ mod tests {
             |_| {},
         )
         .unwrap();
+        #[cfg(unix)]
         let mut archive = zip::ZipArchive::new(std::fs::File::open(&destination).unwrap()).unwrap();
+        #[cfg(unix)]
         let mut manifest = String::new();
+        #[cfg(unix)]
         archive
             .by_name("manifest.json")
             .unwrap()
             .read_to_string(&mut manifest)
             .unwrap();
+        #[cfg(unix)]
         let manifest: Value = serde_json::from_str(&manifest).unwrap();
+        #[cfg(unix)]
         assert_eq!(manifest["omissions"], built.manifest["omissions"]);
+        #[cfg(unix)]
         assert_eq!(manifest["completeness"], "complete");
         let db = rusqlite::Connection::open(root.database()).unwrap();
         let after: i64 = db
@@ -1523,7 +1531,45 @@ mod tests {
     }
 
     #[test]
-    fn complete_library_backup_serialization() {
+    #[cfg(windows)]
+    fn portable_library_records_serialize_without_private_backup_staging() {
+        let parent = std::env::temp_dir().join(format!(
+            "vellum-portable-records-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let root = LibraryRoot::from_path(parent.clone()).unwrap();
+        let repository = Repository::initialize(&root, WriterGate::default()).unwrap();
+        let space = repository.create_space("Portable records".into()).unwrap();
+        let note = repository.create_note(space.id.clone(), "Draft".into()).unwrap();
+        repository
+            .save_note(note.id.clone(), "# Portable markdown\r\n".into())
+            .unwrap();
+
+        let built = crate::backup_manifest::build_manifest(
+            &root.database(),
+            root.path(),
+            &[],
+            &[],
+            &HashMap::new(),
+            &[],
+            "2026-01-01T12:00:00Z",
+            false,
+        )
+        .unwrap();
+        assert_eq!(built.manifest["archiveType"], "application-backup");
+        assert_eq!(built.records["records/spaces.json"]["items"][0]["id"], space.id);
+        assert_eq!(built.records["records/notes.json"]["items"][0]["id"], note.id);
+        assert_eq!(
+            built.records["records/notes.json"]["items"][0]["availability"],
+            "source-missing"
+        );
+        drop(repository);
+        std::fs::remove_dir_all(parent).unwrap();
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn complete_library_backup_round_trip_and_serialization() {
         use crate::space_export::{WidgetReference, WidgetReferenceDeclaration};
         use sha2::{Digest, Sha256};
         let parent =

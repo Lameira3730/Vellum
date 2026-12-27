@@ -1757,6 +1757,13 @@ mod tests {
 
     fn export_fixture(parent: &Path, plan: &BuiltManifest) -> std::path::PathBuf {
         let destination = parent.join("fixture.velbackup");
+        write_archive(&destination, plan.manifest.clone(), record_payloads(plan));
+        destination
+    }
+
+    #[cfg(unix)]
+    fn export_staged_fixture(parent: &Path, plan: &BuiltManifest) -> std::path::PathBuf {
+        let destination = parent.join("fixture-with-resources.velbackup");
         backup_export::export_backup(
             plan,
             &parent.join("library"),
@@ -1887,7 +1894,7 @@ mod tests {
         )
         .unwrap();
         drop(_permit);
-        let archive_path = export_fixture(&parent, &plan);
+        let archive_path = export_staged_fixture(&parent, &plan);
         let validated =
             load_validated_backup(&archive_path, &AtomicBool::new(false), |_| {}).unwrap();
         let extracted = parent.join("extracted");

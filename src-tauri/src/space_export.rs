@@ -1588,6 +1588,8 @@ mod tests {
         let tasks = json_entry(&mut archive(&output), "records/tasks.json");
         assert_eq!(tasks["items"].as_array().unwrap().len(), 1);
         assert_eq!(tasks["items"][0]["id"], "space-task");
+        drop(connection);
+        drop(repo);
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -1616,6 +1618,8 @@ mod tests {
                 .windows(missing.to_string_lossy().len())
                 .any(|bytes| bytes == missing.to_string_lossy().as_bytes())
         );
+        drop(connection);
+        drop(repo);
         fs::remove_dir_all(root).unwrap();
     }
 
