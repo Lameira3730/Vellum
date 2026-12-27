@@ -1,0 +1,26 @@
+{
+  "formatVersion": 1,
+  "id": "aqua-accent",
+  "name": "Aqua Accent",
+  "author": "Vellum Community",
+  "version": "1.0.0",
+  "description": "Drives Aqua selection gradients, borders, hover states, and focus rings from a single configurable accent color.",
+  "stylesheet": "snippet.css",
+  "sections": [
+    {
+      "id": "aqua",
+      "label": "Aqua Selection"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "accent",
+      "type": "color",
+      "cssVar": "--aqua-accent",
+      "label": "Aqua accent color",
+      "description": "Base color used to derive top gloss, midtone gel, border edge, and hover tint.",
+      "section": "aqua",
+      "default": "#216ac1"
+    }
+  ]
+}

@@ -1,0 +1,85 @@
+/* Vellum Community Theme API 1 — editable starter stylesheet.
+   Keep CSS declarative. Package validation rejects stylesheet imports and undeclared/external url() resources. */
+
+/* 1. Semantic palette. Override both modes so system/light/dark remain intentional. */
+:root[data-theme="light"] {
+  --canvas-opaque: #fafafa;
+  --sidebar-opaque: #f2f2f2;
+  --surface-opaque: #f7f7f7;
+  --surface-hover-opaque: #ededed;
+  --surface-selected-opaque: #e7e7e7;
+  --text-primary: #202020;
+  --text-secondary: #737373;
+  --text-tertiary: #999999;
+  --border-subtle: #e0e0e0;
+  --overlay: rgb(20 20 20 / 18%);
+  --elevation-dialog: 0 18px 50px rgb(0 0 0 / 14%);
+}
+:root[data-theme="dark"] {
+  --canvas-opaque: #202020;
+  --sidebar-opaque: #282828;
+  --surface-opaque: #292929;
+  --surface-hover-opaque: #343434;
+  --surface-selected-opaque: #3b3b3b;
+  --text-primary: #f2f2f2;
+  --text-secondary: #b2b2b2;
+  --text-tertiary: #838383;
+  --border-subtle: #414141;
+  --overlay: rgb(0 0 0 / 48%);
+  --elevation-dialog: 0 18px 50px rgb(0 0 0 / 35%);
+}
+
+/* 2. Type, spacing, controls and dashboard geometry. Values are ordinary CSS. */
+:root {
+  --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-brand: Georgia, "Times New Roman", serif;
+  --text-ui: 13px;
+  --text-meta: 12px;
+  --text-section: 14px;
+  --text-page: 24px;
+  --icon-size: 16px;
+  --icon-stroke: 1.7;
+  --nav-height: 34px;
+  --control-height: 32px;
+  --radius-control: 7px;
+  --radius-dialog: 10px;
+  --focus-ring: 2px solid var(--text-primary);
+  --sidebar-default-width: 220px;
+  --sidebar-min-width: 176px;
+  --dashboard-grid-gap: 12px;
+  --dashboard-grid-row-height: 62px;
+  --dashboard-grid-guide: color-mix(in srgb, var(--border-subtle) 38%, transparent);
+  --dashboard-handle-size: 34px;
+  --dashboard-edge-hit-area: 24px;
+  --dashboard-edge-hit-length: 54px;
+  --dashboard-handle-inset: 8px;
+  --dashboard-handle-radius: var(--radius-control);
+  --dashboard-handle-shadow: 0 1px 3px color-mix(in srgb, var(--text-primary) 12%, transparent);
+  --dashboard-preview-surface: color-mix(in srgb, var(--surface-hover) 70%, transparent);
+  --dashboard-preview-radius: var(--radius-control);
+  --dashboard-widget-radius: 6px;
+}
+
+/* 3. App backdrop and logo use these engine-managed variables. */
+:root {
+  --app-background-image: url("assets/example-wallpaper.svg");
+  --app-background-image-blur: 0px;
+  --background-opacity: .82;
+  --theme-wallpaper-position-x: 50%;
+  --theme-wallpaper-position-y: 50%;
+  --theme-wallpaper-size: cover;
+  --theme-wallpaper-repeat: no-repeat;
+  --theme-logo-size: 32px;
+  --theme-logo-max-height: 52px;
+  --theme-logo-object-fit: contain;
+  --theme-logo-padding: 0px;
+  --theme-logo-offset-x: 0px;
+  --theme-logo-offset-y: 0px;
+}
+
+/* Example component tuning. These selectors exist in the current Vellum UI. */
+.sidebar { background: transparent; }
+.nav-row, .space-row { border-radius: var(--radius-control); }
+.dashboard-widget { border-radius: var(--dashboard-widget-radius); }
+.pdf-toolbar { border-color: var(--border-subtle); }
+.button, .icon-button, input, select, textarea { font-family: var(--font-ui); }

@@ -18,16 +18,32 @@
         "minWidth": 720,
         "minHeight": 560,
         "decorations": true,
-        "transparent": false
+        "transparent": true
       }
     ],
     "security": {
-      "csp": null
+      "csp": null,
+      "assetProtocol": {
+        "enable": true,
+        "scope": []
+      }
     }
   },
   "bundle": {
     "active": true,
     "targets": "all",
+    "fileAssociations": [
+      {
+        "ext": ["veltheme"],
+        "name": "Vellum Theme",
+        "description": "Vellum theme package",
+        "role": "Viewer",
+        "exportedType": {
+          "identifier": "com.vellum.desktop.theme",
+          "conformsTo": ["public.zip-archive"]
+        }
+      }
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

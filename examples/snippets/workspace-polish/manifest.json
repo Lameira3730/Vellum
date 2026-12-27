@@ -1,0 +1,90 @@
+{
+  "formatVersion": 1,
+  "id": "workspace-polish",
+  "name": "Workspace Polish",
+  "author": "Vellum Community",
+  "version": "1.0.0",
+  "description": "Customize dashboard widget radius, shadow intensity, sidebar width, and UI font size.",
+  "stylesheet": "snippet.css",
+  "sections": [
+    {
+      "id": "layout",
+      "label": "Layout & Sizing"
+    },
+    {
+      "id": "surfaces",
+      "label": "Surfaces & Typography"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "widgetRadius",
+      "type": "range",
+      "cssVar": "--dashboard-widget-radius",
+      "label": "Dashboard widget corner radius",
+      "section": "layout",
+      "default": 7,
+      "min": 0,
+      "max": 20,
+      "step": 1,
+      "unit": "px"
+    },
+    {
+      "id": "sidebarWidth",
+      "type": "range",
+      "cssVar": "--sidebar-default-width",
+      "label": "Default sidebar width",
+      "section": "layout",
+      "default": 220,
+      "min": 176,
+      "max": 320,
+      "step": 4,
+      "unit": "px"
+    },
+    {
+      "id": "uiFontSize",
+      "type": "number",
+      "cssVar": "--text-ui",
+      "label": "UI font size",
+      "section": "surfaces",
+      "default": 13,
+      "min": 11,
+      "max": 18,
+      "step": 1,
+      "unit": "px"
+    },
+    {
+      "id": "widgetShadow",
+      "type": "select",
+      "cssVar": "--dashboard-widget-shadow",
+      "label": "Widget shadow intensity",
+      "section": "surfaces",
+      "default": "0 2px 6px rgb(0 0 0 / 8%)",
+      "options": [
+        { "value": "none", "label": "Flat" },
+        { "value": "0 1px 3px rgb(0 0 0 / 6%)", "label": "Subtle" },
+        { "value": "0 2px 6px rgb(0 0 0 / 8%)", "label": "Balanced" },
+        { "value": "0 6px 16px rgb(0 0 0 / 14%)", "label": "Elevated" }
+      ]
+    },
+    {
+      "id": "compactCards",
+      "type": "boolean",
+      "cssVar": "--setting-group-padding",
+      "label": "Compact settings spacing",
+      "section": "layout",
+      "default": false,
+      "trueValue": "14px",
+      "falseValue": "22px"
+    },
+    {
+      "id": "uiFontStack",
+      "type": "text",
+      "cssVar": "--font-ui",
+      "label": "UI font family",
+      "section": "surfaces",
+      "default": "-apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif",
+      "maxLength": 120
+    }
+  ]
+}

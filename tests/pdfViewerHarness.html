@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en"><head><meta charset="UTF-8" /><title>PDF viewer smoke test</title><style>body{margin:0}#app{width:780px;height:590px;display:flex}.pdf-viewer{height:100%}</style></head><body><div id="app"></div><pre id="result">pending</pre><script type="module">
+import React from "react";
+import { createRoot } from "react-dom/client";
+import "/src/App.css";
+import PdfViewer from "/src/PdfViewer.tsx";
+
+function samplePdf() {
+  const first = "BT /F1 22 Tf 72 700 Td (Hello annotation world) Tj ET";
+  const second = "BT /F1 22 Tf 72 700 Td (Second page passage) Tj ET";
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R 6 0 R] /Count 2 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    `<< /Length ${first.length} >>\nstream\n${first}\nendstream`,
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 7 0 R >>",
+    `<< /Length ${second.length} >>\nstream\n${second}\nendstream`,
+  ];
+  let output = "%PDF-1.4\n";
+  const offsets = [0];
+  for (const [index, object] of objects.entries()) { offsets.push(output.length); output += `${index + 1} 0 obj\n${object}\nendobj\n`; }
+  const xref = output.length;
+  output += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const offset of offsets.slice(1)) output += `${String(offset).padStart(10, "0")} 00000 n \n`;
+  output += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  return Array.from(new TextEncoder().encode(output));
+}
+const bytes = samplePdf();
+const browserErrors = [];
+window.addEventListener("error", (event) => browserErrors.push(event.message));
+window.addEventListener("unhandledrejection", (event) => browserErrors.push(String(event.reason)));
+const annotations = [];
+const commands = [];
+window.__TAURI_INTERNALS__ = { invoke: async (command, args) => {
+  commands.push(command);
+  if (command === "read_managed_document") return bytes;
+  if (command === "list_pdf_annotations") return annotations.slice();
+  if (command === "create_pdf_annotation") { const item = { ...args.input, id: crypto.randomUUID(), createdAt: 1, updatedAt: 1 }; annotations.push(item); return item; }
+  if (command === "update_pdf_annotation") { const item = annotations.find((entry) => entry.id === args.id); Object.assign(item, { color: args.color, comment: args.comment, updatedAt: 2 }); return { ...item }; }
+  if (command === "delete_pdf_annotation") { annotations.splice(annotations.findIndex((entry) => entry.id === args.id), 1); return; }
+  throw new Error(`Unexpected command: ${command}`);
+} };
+const documentId = "58d655b3-b686-4f2e-bd22-d995364e5b6d";
+createRoot(document.getElementById("app")).render(React.createElement(PdfViewer, { documentId, title: "Test paper" }));
+const wait = async (test, timeout = 10000) => { const started = Date.now(); while (!test()) { if (Date.now() - started > timeout) throw new Error("Timed out waiting for viewer state"); await new Promise((resolve) => setTimeout(resolve, 40)); } };
+const click = (selector) => { const element = document.querySelector(selector); if (!element) throw new Error(`Missing ${selector}`); element.click(); };
+const ratio = () => { const page = document.querySelector('.pdf-page[data-page-number="1"]'); const mark = page.querySelector(".pdf-annotation-mark"); const p = page.getBoundingClientRect(); const m = mark.getBoundingClientRect(); return [(m.left - p.left) / p.width, (m.top - p.top) / p.height, m.width / p.width, m.height / p.height]; };
+try {
+  await wait(() => document.querySelector('.pdf-page[data-page-number="1"] .pdf-text-layer span')?.textContent?.includes("Hello annotation"));
+  const text = [...document.querySelectorAll('.pdf-page[data-page-number="1"] .pdf-text-layer span')].find((span) => span.textContent.includes("Hello annotation"));
+  const range = document.createRange(); range.selectNodeContents(text);
+  const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range);
+  text.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+  await wait(() => document.querySelector(".pdf-selection-menu"));
+  click('.pdf-selection-menu button[title="Highlight selection"]');
+  await wait(() => annotations.length === 1 && document.querySelector(".pdf-annotation-mark"));
+  const before = ratio();
+  const canvas = document.querySelector('.pdf-page[data-page-number="1"] canvas');
+  const canvasKey = canvas.dataset.renderKey;
+  click('button[aria-label="Annotations"]');
+  await wait(() => document.querySelector(".pdf-annotation-edit-button"));
+  click(".pdf-annotation-edit-button");
+  await wait(() => document.querySelector(".pdf-annotation-editor textarea"));
+  click('.pdf-annotation-editor .pdf-color-swatch.is-green');
+  const comment = document.querySelector('.pdf-annotation-editor textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(comment, "Checked passage"); comment.dispatchEvent(new Event("input", { bubbles: true }));
+  click(".pdf-annotation-editor > div:last-child button:first-child");
+  await wait(() => annotations[0]?.color === "green" && annotations[0]?.comment === "Checked passage");
+  if (canvas.dataset.renderKey !== canvasKey) throw new Error("Canvas changed when annotation was edited");
+  click('button[aria-label="Zoom in"]');
+  await wait(() => canvas.dataset.renderKey && canvas.dataset.renderKey !== canvasKey);
+  const after = ratio();
+  if (before.some((value, index) => Math.abs(value - after[index]) > 0.015)) throw new Error(`Annotation shifted after zoom: ${before} / ${after}`);
+  click(".pdf-annotation-jump");
+  if (!document.querySelector('.pdf-page-navigation input').value.includes("1")) throw new Error("Annotation navigation failed");
+  if (new URLSearchParams(location.search).has("visual")) {
+    document.getElementById("result").textContent = JSON.stringify({ ok: true, visual: true, before, after });
+    await new Promise(() => {});
+  }
+  click(".pdf-annotation-edit-button"); await wait(() => document.querySelector(".pdf-annotation-editor")); click(".pdf-annotation-editor > div:last-child button:last-child");
+  await wait(() => annotations.length === 0 && !document.querySelector(".pdf-annotation-mark"));
+  document.getElementById("result").textContent = JSON.stringify({ ok: true, text: text.textContent, before, after, canvasReusedOnEdit: true, commands });
+} catch (error) { document.getElementById("result").textContent = JSON.stringify({ ok: false, error: String(error), commands, browserErrors, viewer: document.querySelector(".pdf-viewer")?.innerText, resources: performance.getEntriesByType("resource").map((entry) => entry.name).filter((name) => name.includes("pdf")) }); }
+</script></body></html>

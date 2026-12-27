@@ -1,0 +1,13 @@
+:root {
+  --dashboard-widget-shadow: 0 2px 6px rgb(0 0 0 / 8%);
+  --setting-group-padding: 22px;
+}
+
+.dashboard-widget {
+  border-radius: var(--dashboard-widget-radius);
+  box-shadow: var(--dashboard-widget-shadow);
+}
+
+.setting-group {
+  padding: var(--setting-group-padding) 0;
+}

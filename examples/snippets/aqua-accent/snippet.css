@@ -1,0 +1,42 @@
+:root {
+  --aqua-accent: #216ac1;
+  --aqua-top: color-mix(in srgb, var(--aqua-accent) 18%, #ffffff);
+  --aqua-upper: color-mix(in srgb, var(--aqua-accent) 48%, #ffffff);
+  --aqua-mid: color-mix(in srgb, var(--aqua-accent) 82%, #ffffff);
+  --aqua-deep: color-mix(in srgb, var(--aqua-accent) 92%, #000000);
+  --aqua-lower: color-mix(in srgb, var(--aqua-accent) 56%, #ffffff);
+  --aqua-bottom: color-mix(in srgb, var(--aqua-accent) 26%, #ffffff);
+  --aqua-edge: color-mix(in srgb, var(--aqua-accent) 72%, #000000);
+  --aqua-hover-bg: color-mix(in srgb, var(--aqua-accent) 14%, transparent);
+}
+
+.nav-row:hover,
+.space-row:hover {
+  background: var(--aqua-hover-bg);
+}
+
+.nav-row.is-active,
+.space-row.is-active {
+  background: linear-gradient(
+    180deg,
+    var(--aqua-top) 0%,
+    var(--aqua-upper) 43%,
+    var(--aqua-mid) 49%,
+    var(--aqua-deep) 53%,
+    var(--aqua-lower) 86%,
+    var(--aqua-bottom) 100%
+  );
+  border: 1px solid var(--aqua-edge);
+  border-radius: 6px;
+  color: #14202c;
+  font-weight: 600;
+  box-shadow:
+    inset 0 1px 1px #ffffffdd,
+    inset 0 -2px 3px #ffffff88,
+    0 1px 2px color-mix(in srgb, var(--aqua-edge) 45%, transparent);
+}
+
+.nav-row.is-active svg,
+.space-row.is-active svg {
+  color: #14202c;
+}

@@ -1,0 +1,20 @@
+{
+  "formatVersion": 1,
+  "id": "my-vellum-theme",
+  "name": "My Vellum Theme",
+  "author": "Your name",
+  "themeVersion": "1.0.0",
+  "compatibleThemeApiVersion": "1",
+  "description": "A locally installed Vellum appearance.",
+  "stylesheet": "theme.css",
+  "preview": "preview.png",
+  "backgroundImage": "assets/example-wallpaper.svg",
+  "colorModes": ["light", "dark", "system"],
+  "assets": ["assets/example-logo.svg", "assets/example-wallpaper.svg"],
+  "branding": { "logo": "assets/example-logo.svg", "logoAlt": "Example Vellum theme logo" },
+  "appearanceDefaults": { "material": "solid", "opacity": 0.82, "blurLevel": 0 },
+  "layout": {
+    "wallpaper": { "positionX": 50, "positionY": 50, "size": "cover", "repeat": "no-repeat" },
+    "logo": { "size": 32, "maxHeight": 52, "objectFit": "contain", "padding": 0, "offsetX": 0, "offsetY": 0 }
+  }
+}
