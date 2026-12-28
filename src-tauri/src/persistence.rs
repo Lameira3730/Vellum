@@ -3907,9 +3907,30 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
-    fn repository() -> Repository {
-        let path = std::env::temp_dir().join(format!("vellum-test-{}.sqlite3", Uuid::new_v4()));
-        Repository::for_path(path).expect("repository")
+    struct TestRepository {
+        repository: Option<Repository>,
+        root: PathBuf,
+    }
+
+    impl std::ops::Deref for TestRepository {
+        type Target = Repository;
+
+        fn deref(&self) -> &Self::Target {
+            self.repository.as_ref().expect("test repository is present until drop")
+        }
+    }
+
+    impl Drop for TestRepository {
+        fn drop(&mut self) {
+            drop(self.repository.take());
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+
+    fn repository() -> TestRepository {
+        let root = std::env::temp_dir().join(format!("vellum-test-{}", Uuid::new_v4()));
+        let repository = Repository::initialize_at(&root).expect("initialize isolated repository");
+        TestRepository { repository: Some(repository), root }
     }
 
     #[test]
@@ -3947,7 +3968,7 @@ mod tests {
     fn deleting_referenced_document_never_removes_external_file() {
         let repository = repository();
         let space = repository.create_space("Reference".into()).unwrap();
-        let source = std::env::temp_dir().join(format!("vellum-reference-{}.pdf", Uuid::new_v4()));
+        let source = repository.root.join("external-reference.pdf");
         fs::write(&source, b"external original").unwrap();
         let document = repository.import_documents(space.id.clone(), vec![source.to_string_lossy().into_owned()]).unwrap().remove(0);
         let external = source.clone();
