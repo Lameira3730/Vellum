@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRightLeft, Check, ChevronDown, File, FilePenLine, FileP
 import NoteEditor from "./NoteEditor";
 import PdfViewer, { type PdfReadingState } from "./PdfViewer";
 import WorkspacePaneHeader from "./WorkspacePaneHeader";
+import { beginResizeInteraction } from "./resizeInteraction";
 import type { Note } from "./data/notes";
 import { notesRepository, pendingNotes } from "./data/notes";
 import { documentsRepository, type ManagedDocument } from "./data/documents";
@@ -14,6 +15,7 @@ import {
   closePaneInState,
   closeTabInState,
   createEmptyPane,
+  duplicateTabInPane,
   ensureWorkspaceState,
   findPane,
   hasPane,
@@ -21,9 +23,13 @@ import {
   isClosedTab,
   isPaneEligible,
   mapPane,
+  openResourceInPane,
   paneIds,
+  removeResourceFromWorkspace,
   reopenClosedItem,
   reopenClosedPane,
+  updateTabViewState,
+  workspaceSplitChildFlex,
   type ClosedItem,
   type WorkspaceNode,
   type WorkspacePane,
@@ -80,6 +86,7 @@ export default function Workspace({ workspaceId, space, leave, switchWorkspace, 
   const [workspaceName, setWorkspaceName] = useState("Workspace");
   const documentsRef = useRef<Documents>({});
   const workspaceRef = useRef<WorkspaceState>(workspace);
+  const workspacePersistenceQueue = useRef<Promise<void>>(Promise.resolve());
   const activeWorkspaceIdRef = useRef<string | null>(null);
   const loadedRef = useRef(false);
   const saveTimers = useRef(new Map<string, number>());
@@ -96,6 +103,8 @@ export default function Workspace({ workspaceId, space, leave, switchWorkspace, 
   const tabPointerCleanup = useRef<(() => void) | null>(null);
   const externalDropProcessing = useRef(false);
   const externalDropActionTaken = useRef(false);
+  const resizeInteractionCleanup = useRef<(() => void) | null>(null);
+  useEffect(() => () => resizeInteractionCleanup.current?.(), []);
 
   const updateDocuments = useCallback((transform: (current: Documents) => Documents) => {
     const next = transform(documentsRef.current);
@@ -136,8 +145,11 @@ export default function Workspace({ workspaceId, space, leave, switchWorkspace, 
   useEffect(() => { workspaceRef.current = workspace; }, [workspace]);
   useEffect(() => { loadedRef.current = loaded; }, [loaded]);
   useEffect(() => () => { tabPointerCleanup.current?.(); }, []);
-  const persistWorkspace = useCallback(async (id: string, state: WorkspaceState, permit?: import("./data/snapshotPreparation").FlushPermit) => {
-    await workspaceRepository.saveWorkspaceState(id, { version: 1, stateJson: JSON.stringify(ensureWorkspaceState(state)) }, permit);
+  const persistWorkspace = useCallback((id: string, state: WorkspaceState, permit?: import("./data/snapshotPreparation").FlushPermit) => {
+    const snapshot = { version: 1 as const, stateJson: JSON.stringify(ensureWorkspaceState(state)) };
+    const write = workspacePersistenceQueue.current.catch(() => undefined).then(() => workspaceRepository.saveWorkspaceState(id, snapshot, permit));
+    workspacePersistenceQueue.current = write.then(() => undefined, () => undefined);
+    return write;
   }, []);
   useEffect(() => {
     const flushForExport = (event: Event) => {
@@ -159,6 +171,7 @@ export default function Workspace({ workspaceId, space, leave, switchWorkspace, 
         }
         if (Object.values(documentsRef.current).some((document) => document.status !== "saved")) throw new Error("A note kept changing while export was preparing. Try again after editing stops.");
         window.dispatchEvent(new Event("vellum:flush-pdf-reading-state"));
+        window.dispatchEvent(new Event("vellum:flush-note-view-state"));
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
         const id = activeWorkspaceIdRef.current;
         if (loadedRef.current && id) await persistWorkspace(id, workspaceRef.current, event.detail.permit);
@@ -171,12 +184,14 @@ export default function Workspace({ workspaceId, space, leave, switchWorkspace, 
     const id = activeWorkspaceIdRef.current;
     if (!loadedRef.current || !id) return;
     window.dispatchEvent(new Event("vellum:flush-pdf-reading-state"));
+    window.dispatchEvent(new Event("vellum:flush-note-view-state"));
     void persistWorkspace(id, workspaceRef.current).catch((reason) => setError(message(reason)));
   }, [persistWorkspace]);
   const switchToWorkspace = useCallback(async (id: string) => {
     if (id === workspaceId || !loadedRef.current) return;
     flushPendingSaves();
     window.dispatchEvent(new Event("vellum:flush-pdf-reading-state"));
+    window.dispatchEvent(new Event("vellum:flush-note-view-state"));
     await persistWorkspace(workspaceId, workspaceRef.current);
     await switchWorkspace(id);
   }, [flushPendingSaves, persistWorkspace, switchWorkspace, workspaceId]);
@@ -188,6 +203,7 @@ export default function Workspace({ workspaceId, space, leave, switchWorkspace, 
       if (loadedRef.current && outgoingId) {
         flushPendingSaves();
         window.dispatchEvent(new Event("vellum:flush-pdf-reading-state"));
+        window.dispatchEvent(new Event("vellum:flush-note-view-state"));
         try { await persistWorkspace(outgoingId, workspaceRef.current); }
         catch (reason) { if (alive) setError(message(reason)); }
       }
@@ -254,6 +270,8 @@ export default function Workspace({ workspaceId, space, leave, switchWorkspace, 
   useEffect(() => {
     if (!loaded || !noteToOpen) return;
     updateDocuments((current) => ({ ...current, [noteToOpen.note.id]: current[noteToOpen.note.id] ?? documentFrom(noteToOpen.note) }));
+    const existing = findResource(workspaceRef.current.root, noteToOpen.note.id);
+    if (existing) setFocusedPaneId(existing.paneId);
     setWorkspace((state) => openNote(state, noteToOpen.note));
     if (noteToOpen.editTitle) setNoteTitleToEdit(noteToOpen.note.id);
     onNoteOpened();
@@ -481,28 +499,25 @@ export default function Workspace({ workspaceId, space, leave, switchWorkspace, 
     setSplitMenu(null);
   };
   const resizeSplit = (event: ReactPointerEvent<HTMLDivElement>, id: string, axis: Split["axis"], initialRatio: number) => {
-    event.preventDefault();
-    event.stopPropagation();
     const divider = event.currentTarget;
-    const pointerId = event.pointerId;
     const container = divider.parentElement;
     if (!container) return;
-    divider.setPointerCapture(pointerId);
-    document.body.classList.add("is-resizing-workspace");
     const bounds = container.getBoundingClientRect();
     const length = axis === "horizontal" ? bounds.width : bounds.height;
     const origin = axis === "horizontal" ? bounds.left : bounds.top;
     const minimum = Math.min(.5, (axis === "horizontal" ? 168 : 112) / Math.max(length, 1));
     const ratioAt = (pointer: PointerEvent) => Math.max(minimum, Math.min(1 - minimum, ((axis === "horizontal" ? pointer.clientX : pointer.clientY) - origin) / length));
-    const cleanup = () => { document.body.classList.remove("is-resizing-workspace"); window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", finish); window.removeEventListener("pointercancel", cancel); divider.removeEventListener("lostpointercapture", cancel); if (divider.hasPointerCapture(pointerId)) divider.releasePointerCapture(pointerId); };
-    const move = (pointer: PointerEvent) => { if (pointer.pointerId === pointerId) setResizingSplit({ id, ratio: ratioAt(pointer) }); };
-    const finish = (pointer: PointerEvent) => { if (pointer.pointerId !== pointerId) return; update((state) => setSplitRatio(state, id, ratioAt(pointer))); setResizingSplit(null); cleanup(); };
-    const cancel = () => { setResizingSplit(null); cleanup(); };
+    let latestRatio = initialRatio;
+    resizeInteractionCleanup.current?.();
+    resizeInteractionCleanup.current = beginResizeInteraction(event, {
+      bodyClasses: ["is-resizing-workspace", axis === "horizontal" ? "is-resizing-workspace-horizontal" : "is-resizing-workspace-vertical"],
+      onMove: (pointer) => { latestRatio = ratioAt(pointer); setResizingSplit({ id, ratio: latestRatio }); },
+      onFinish: (committed) => {
+        if (committed) update((state) => setSplitRatio(state, id, latestRatio));
+        setResizingSplit(null);
+      },
+    });
     setResizingSplit({ id, ratio: initialRatio });
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", finish);
-    window.addEventListener("pointercancel", cancel);
-    divider.addEventListener("lostpointercapture", cancel);
   };
   const activeMaximizedPaneId = maximizedPaneId && findPane(workspace.root, maximizedPaneId) ? maximizedPaneId : null;
   const clearTabDropPreview = () => document.querySelectorAll<HTMLElement>(".workspace-pane[data-tab-drop-edge]").forEach((pane) => delete pane.dataset.tabDropEdge);
@@ -561,6 +576,7 @@ export default function Workspace({ workspaceId, space, leave, switchWorkspace, 
       setDraggingTab(null);
       if (!commit || !drag) return;
       flushPendingSaves();
+      window.dispatchEvent(new Event("vellum:flush-note-view-state"));
       if (edgeDrop) update((state) => moveTabToSplit(state, drag.paneId, edgeDrop.paneId, drag.tabId, edgeDrop.position));
       else update((state) => moveTab(state, drag.paneId, drag.destinationPaneId, drag.tabId, drag.insertionIndex));
       suppressTabClick.current = drag.tabId;
@@ -653,8 +669,8 @@ export default function Workspace({ workspaceId, space, leave, switchWorkspace, 
   isTabAvailableRef.current = isTabAvailable;
   const focusedPaneIdRef = useRef(focusedPaneId);
   focusedPaneIdRef.current = focusedPaneId;
-  const reopenClosed = useCallback((paneId: string) => update((state) => reopenClosedItem(state, paneId, isTabAvailableRef.current)), [update]);
-  const reopenPane = useCallback((paneId: string) => update((state) => reopenClosedPane(state, paneId, isTabAvailableRef.current)), [update]);
+  const reopenClosed = useCallback((paneId: string) => { window.dispatchEvent(new Event("vellum:flush-note-view-state")); update((state) => reopenClosedItem(state, paneId, isTabAvailableRef.current)); }, [update]);
+  const reopenPane = useCallback((paneId: string) => { window.dispatchEvent(new Event("vellum:flush-note-view-state")); update((state) => reopenClosedPane(state, paneId, isTabAvailableRef.current)); }, [update]);
   const hasEligibleClosedTab = workspace.recentlyClosed.some((entry) => (isClosedTab(entry) && isTabAvailable(entry.tab)) || (isClosedPane(entry) && isPaneEligible(entry, isTabAvailable)));
   (window as unknown as { vellumCanReopenClosedTab?: boolean }).vellumCanReopenClosedTab = hasEligibleClosedTab;
   useEffect(() => {
@@ -762,12 +778,17 @@ export default function Workspace({ workspaceId, space, leave, switchWorkspace, 
       void (async () => {
         if (detail.sourceId) await pendingNotes.save(detail.sourceId);
         flushPendingSaves();
+        let targetTabId: string | null = null;
         update((state) => {
-          const next = openResourcesInPane(state, paneId, "new", [documentResource(document)]);
-          const tab = findPane(next.root, paneId)?.tabs.find((item) => item.id === findPane(next.root, paneId)?.activeTabId);
+          const pane = findPane(state.root, paneId);
+          const existing = pane?.tabs.find((item) => item.resourceId === document.id && item.resourceKind === "pdf");
+          let next = existing ? { ...state, root: map(state.root, paneId, (value) => ({ ...value, activeTabId: existing.id })) } : openResourcesInPane(state, paneId, "new", [documentResource(document)]);
+          const targetPane = findPane(next.root, paneId);
+          const tab = existing ?? targetPane?.tabs.find((item) => item.id === targetPane.activeTabId);
+          targetTabId = tab?.id ?? null;
           return tab ? updateTabViewState(next, tab.id, { pdfPage: detail.page, scrollTop: 0 }) : next;
         });
-        window.requestAnimationFrame(() => window.dispatchEvent(new CustomEvent("vellum:pdf-go-to-page", { detail: { documentId: document.id, page: detail.page } })));
+        window.requestAnimationFrame(() => { if (targetTabId) window.dispatchEvent(new CustomEvent("vellum:pdf-go-to-page", { detail: { documentId: document.id, tabId: targetTabId, page: detail.page } })); });
       })().catch((reason) => setError(message(reason)));
     };
     window.addEventListener("vellum:open-pdf-reference", follow);
@@ -832,7 +853,9 @@ function WorkspaceNodeReplacement({ node, picker, pickerQuery, setPickerQuery, o
     const firstVisible = !maximizedPaneId || containsPane(node.first, maximizedPaneId);
     const secondVisible = !maximizedPaneId || containsPane(node.second, maximizedPaneId);
     const childProps = { picker, pickerQuery, setPickerQuery, openPicker, closePicker, pickerRef, flushPendingSaves, draggingTab, placeholderWidth, startTabDrag, selectTab, splitMenu, setSplitMenu, splitPane, maximizedPaneId, toggleMaximize, resizingSplit, resizeSplit, update, updateTabReadingState, documents, resources, notesLoading, changeNote, renameNote, createNoteResource, noteTitleToEdit, onTitleEditStarted };
-    return <div className={`workspace-split ${node.axis === "horizontal" ? "is-horizontal" : "is-vertical"}`}><div className={`workspace-split-child ${!firstVisible ? "is-hidden" : ""}`} style={{ flex: `${ratio} 1 0` }}><WorkspaceNodeReplacement node={node.first} {...childProps} /></div><div className={`workspace-divider ${maximizedPaneId ? "is-hidden" : ""}`} onPointerDown={(event) => resizeSplit(event, node.id, node.axis, ratio)} /><div className={`workspace-split-child ${!secondVisible ? "is-hidden" : ""}`} style={{ flex: `${1 - ratio} 1 0` }}><WorkspaceNodeReplacement node={node.second} {...childProps} /></div></div>;
+    const firstFlex = workspaceSplitChildFlex(ratio, firstVisible, Boolean(maximizedPaneId));
+    const secondFlex = workspaceSplitChildFlex(1 - ratio, secondVisible, Boolean(maximizedPaneId));
+    return <div className={`workspace-split ${node.axis === "horizontal" ? "is-horizontal" : "is-vertical"}`}><div className={`workspace-split-child ${!firstVisible ? "is-hidden" : ""}`} style={{ flex: firstFlex }}><WorkspaceNodeReplacement node={node.first} {...childProps} /></div><div className={`workspace-divider ${maximizedPaneId ? "is-hidden" : ""}`} onPointerDown={(event) => resizeSplit(event, node.id, node.axis, ratio)} /><div className={`workspace-split-child ${!secondVisible ? "is-hidden" : ""}`} style={{ flex: secondFlex }}><WorkspaceNodeReplacement node={node.second} {...childProps} /></div></div>;
   }
   const tab = node.tabs.find((item) => item.id === node.activeTabId);
   const note = tab?.resourceKind === "note" ? documents[tab.resourceId] : undefined;
@@ -841,7 +864,7 @@ function WorkspaceNodeReplacement({ node, picker, pickerQuery, setPickerQuery, o
   const noteResources = resources.filter((resource) => resource.resourceKind === "note" && resourceMatchesQuery(resource, normalizedQuery));
   const documentResources = resources.filter((resource) => resource.resourceKind !== "note" && resourceMatchesQuery(resource, normalizedQuery));
   const selectedResources = picker?.category === "documents" ? documentResources : noteResources;
-  const chooseResource = (resource: WorkspaceResource) => { flushPendingSaves(); update((state) => openResourcesInPane(state, node.id, picker?.mode ?? "new", [resource])); closePicker(); };
+  const chooseResource = (resource: WorkspaceResource) => { flushPendingSaves(); window.dispatchEvent(new Event("vellum:flush-note-view-state")); update((state) => openResourcesInPane(state, node.id, picker?.mode ?? "new", [resource])); closePicker(); };
   const [visitedNoteTabIds, setVisitedNoteTabIds] = useState<string[]>([]);
   const liveNoteTabIds = new Set(node.tabs.filter((item) => item.resourceKind === "note").map((item) => item.id));
   const activeNoteTabId = tab?.resourceKind === "note" ? tab.id : null;
@@ -869,7 +892,7 @@ function WorkspaceNodeReplacement({ node, picker, pickerQuery, setPickerQuery, o
   const isDragDestination = draggingTab?.destinationPaneId === node.id;
   const insertionIndex = isDragDestination ? draggingTab.insertionIndex : -1;
   const pickerPanel = pickerOpen && picker ? <ResourcePicker query={pickerQuery} category={picker.category} noteResources={noteResources} documentResources={documentResources} selectedResources={selectedResources} tabs={node.tabs} pickerRef={pickerRef} setQuery={setPickerQuery} setCategory={(category) => (openPicker as (id: string, mode: Picker["mode"], category?: PickerCategory) => void)(node.id, picker.mode, category)} chooseResource={chooseResource} createNoteResource={createNoteResource} /> : null;
-  const header = <WorkspacePaneHeader paneId={node.id} tabs={node.tabs} activeTabId={node.activeTabId} pickerOpen={pickerOpen} draggingTabId={draggingTab?.tabId} draggingPaneId={draggingTab?.paneId} destinationPaneId={draggingTab?.destinationPaneId} insertionIndex={insertionIndex} placeholderWidth={placeholderWidth} onTabPointerDown={(event, item, index) => startTabDrag(event, node.id, item.id, index)} onSelectTab={(item) => selectTab(node.id, item, node.activeTabId)} onReplace={() => openPicker(node.id, "replace")} onNewTab={() => openPicker(node.id, "new")} onToggleMenu={() => setSplitMenu(splitMenu === node.id ? null : node.id)} menuOpen={splitMenu === node.id} menu={splitMenu === node.id ? <SplitPicker paneId={node.id} splitPane={splitPane} maximizedPaneId={maximizedPaneId} toggleMaximize={toggleMaximize} /> : null} onCloseTab={(item) => { window.dispatchEvent(new Event("vellum:flush-pdf-reading-state")); update((state) => close(state, node.id, item.id)); }} onClosePane={() => { window.dispatchEvent(new Event("vellum:flush-pdf-reading-state")); update((state) => closePane(state, node.id)); }} title={tab?.title ?? "Open document"} />;
+  const header = <WorkspacePaneHeader paneId={node.id} tabs={node.tabs} activeTabId={node.activeTabId} pickerOpen={pickerOpen} draggingTabId={draggingTab?.tabId} draggingPaneId={draggingTab?.paneId} destinationPaneId={draggingTab?.destinationPaneId} insertionIndex={insertionIndex} placeholderWidth={placeholderWidth} onTabPointerDown={(event, item, index) => startTabDrag(event, node.id, item.id, index)} onSelectTab={(item) => selectTab(node.id, item, node.activeTabId)} onReplace={() => openPicker(node.id, "replace")} onNewTab={() => openPicker(node.id, "new")} onDuplicateTab={(item) => update((state) => duplicateTabInPane(state, node.id, item.id))} onToggleMenu={() => setSplitMenu(splitMenu === node.id ? null : node.id)} menuOpen={splitMenu === node.id} menu={splitMenu === node.id ? <SplitPicker paneId={node.id} splitPane={splitPane} maximizedPaneId={maximizedPaneId} toggleMaximize={toggleMaximize} /> : null} onCloseTab={(item) => { window.dispatchEvent(new Event("vellum:flush-pdf-reading-state")); window.dispatchEvent(new Event("vellum:flush-note-view-state")); update((state) => close(state, node.id, item.id)); }} onClosePane={() => { window.dispatchEvent(new Event("vellum:flush-pdf-reading-state")); window.dispatchEvent(new Event("vellum:flush-note-view-state")); update((state) => closePane(state, node.id)); }} title={tab?.title ?? "Open document"} />;
   return <article className={`workspace-pane ${isDragDestination ? "is-tab-drop-target" : ""}`} data-pane-id={node.id}>
     {header}
     {pickerPanel}
@@ -884,7 +907,7 @@ function WorkspaceNodeReplacement({ node, picker, pickerQuery, setPickerQuery, o
         const document = documents[noteTab.resourceId];
         const active = noteTab.id === tab?.id;
         return <div key={`${noteTab.id}:${noteTab.resourceId}`} className="pane-note-tab-content" hidden={!active}>
-          <NoteEditor noteId={document.id} spaceId={document.spaceId} paneId={node.id}
+          <NoteEditor noteId={document.id} spaceId={document.spaceId} paneId={node.id} tabId={noteTab.id}
             title={document.title} content={document.content} active={active} viewState={noteTab.viewState}
             onViewStateChange={(viewState) => updateTabReadingState(noteTab.id, viewState)}
             onChange={(content) => changeNote(document.id, content)}
@@ -895,7 +918,7 @@ function WorkspaceNodeReplacement({ node, picker, pickerQuery, setPickerQuery, o
       {tab?.resourceKind !== "note" && tab?.resourceKind !== "pdf" && tab && !tab.unresolved &&
         <ManagedDocumentPlaceholder documentId={tab.resourceId} title={tab.title} />}
       {openPdfTabs.map((pdfTab) => <div key={`${pdfTab.id}:${pdfTab.resourceId}`} className="pane-pdf-tab-content" hidden={pdfTab.id !== tab?.id}>
-        <PdfViewer documentId={pdfTab.resourceId} title={pdfTab.title} active={pdfTab.id === tab?.id}
+        <PdfViewer documentId={pdfTab.resourceId} title={pdfTab.title} tabId={pdfTab.id} active={pdfTab.id === tab?.id}
           readingState={pdfTab.viewState} onReadingStateChange={(readingState) => updateTabReadingState(pdfTab.id, readingState)} />
       </div>)}
       {!tab && <div className="pane-empty"><p>No document open.</p><button className="text-action" onClick={() => openPicker(node.id, "new")}>Choose content</button></div>}
@@ -969,52 +992,14 @@ function applyExternalResources(state: WorkspaceState, target: ExternalDropTarge
   return openResourcesInPane(state, target.paneId, action === "replace" ? "replace" : "new", resources);
 }
 function openResourcesInPane(state: WorkspaceState, paneId: string, mode: "replace" | "new", resources: WorkspaceResource[]): WorkspaceState {
-  return { ...state, root: map(state.root, paneId, (pane) => {
-    let tabs = [...pane.tabs];
-    let activeTabId = pane.activeTabId;
-    const append = (resource: WorkspaceResource) => {
-      const existing = tabs.find((tab) => tab.resourceId === resource.resourceId && tab.resourceKind === resource.resourceKind);
-      if (existing) { activeTabId = existing.id; return; }
-      const tab: Tab = { id: crypto.randomUUID(), ...resource, viewState: initialViewState(resource) };
-      tabs.push(tab);
-      activeTabId = tab.id;
-    };
-    const [first, ...rest] = resources;
-    if (mode === "replace" && activeTabId && first) {
-      const existing = tabs.find((tab) => tab.resourceId === first.resourceId && tab.resourceKind === first.resourceKind);
-      if (existing) activeTabId = existing.id;
-      else tabs = tabs.map((tab) => tab.id === activeTabId ? { ...tab, ...first, viewState: initialViewState(first) } : tab);
-    } else if (first) append(first);
-    rest.forEach(append);
-    return { ...pane, tabs, activeTabId };
-  }) };
+  const [first, ...rest] = resources;
+  let next = state;
+  if (first) next = openResourceInPane(next, paneId, mode, { ...first, viewState: initialViewState(first) });
+  for (const resource of rest) next = openResourceInPane(next, paneId, "new", { ...resource, viewState: initialViewState(resource) });
+  return next;
 }
 function saveLabel(status: SaveStatus) { return status === "saving" ? "Saving…" : status === "failed" ? "Save failed" : "Saved"; }
 function initialViewState(_resource: WorkspaceResource): Tab["viewState"] { return { scrollTop: 0 }; }
-function updateTabViewState(state: WorkspaceState, tabId: string, readingState: Partial<WorkspaceTabViewState>): WorkspaceState {
-  let changed = false;
-  const root = updateTabById(state.root, tabId, (tab) => {
-    const viewState = { ...tab.viewState, ...readingState };
-    if (Object.keys(readingState).every((key) => tab.viewState[key as keyof Tab["viewState"]] === viewState[key as keyof Tab["viewState"]])) return tab;
-    changed = true;
-    return { ...tab, viewState };
-  });
-  return changed ? { ...state, root } : state;
-}
-function updateTabById(node: Node | null, tabId: string, update: (tab: Tab) => Tab): Node | null {
-  if (!node) return null;
-  if (node.kind === "pane") {
-    const index = node.tabs.findIndex((tab) => tab.id === tabId);
-    if (index < 0) return node;
-    const tabs = [...node.tabs];
-    tabs[index] = update(tabs[index]);
-    return tabs[index] === node.tabs[index] ? node : { ...node, tabs };
-  }
-  const first = updateTabById(node.first, tabId, update);
-  if (first !== node.first) return { ...node, first: first! };
-  const second = updateTabById(node.second, tabId, update);
-  return second === node.second ? node : { ...node, second: second! };
-}
 function mergeManagedDocuments(current: ManagedDocument[], imported: ManagedDocument[]) { return [...new Map([...current, ...imported].map((document) => [document.id, document])).values()]; }
 function empty(): WorkspaceState { return createEmptyWorkspaceState(); }
 function pane(id: string = crypto.randomUUID()): Pane { return createEmptyPane(id); }
@@ -1055,7 +1040,9 @@ function findResource(node: Node | null, resourceId: string): { paneId: string; 
 function addToFirstPane(node: Node, tab: Tab): Node { if (node.kind === "pane") return { ...node, tabs: [...node.tabs, tab], activeTabId: tab.id }; return { ...node, first: addToFirstPane(node.first, tab) }; }
 function activate(state: WorkspaceState, id: string, tab: string): WorkspaceState { return { ...state, root: map(state.root, id, (value) => ({ ...value, activeTabId: tab })) }; }
 function openNote(state: WorkspaceState, note: Note): WorkspaceState { const existing = findResource(state.root, note.id); if (existing) return activate(state, existing.paneId, existing.tabId); const tab: Tab = { id: crypto.randomUUID(), resourceId: note.id, title: note.title, resourceKind: "note", viewState: { scrollTop: 0 } }; return { ...state, root: state.root ? addToFirstPane(state.root, tab) : { kind: "pane", id: crypto.randomUUID(), tabs: [tab], activeTabId: tab.id } }; }
-function openInPane(state: WorkspaceState, paneId: string, mode: Picker["mode"], note: Note): WorkspaceState { return { ...state, root: map(state.root, paneId, (pane) => { const existing = pane.tabs.find((tab) => tab.resourceId === note.id && tab.resourceKind === "note"); if (existing) return { ...pane, activeTabId: existing.id }; const resource = { resourceId: note.id, title: note.title, resourceKind: "note" as const, viewState: { scrollTop: 0 } }; if (mode === "replace" && pane.activeTabId) return { ...pane, tabs: pane.tabs.map((tab) => tab.id === pane.activeTabId ? { ...tab, ...resource } : tab) }; const tab: Tab = { id: crypto.randomUUID(), ...resource }; return { ...pane, tabs: [...pane.tabs, tab], activeTabId: tab.id }; }) }; }
+function openInPane(state: WorkspaceState, paneId: string, mode: Picker["mode"], note: Note): WorkspaceState {
+  return openResourceInPane(state, paneId, mode, { resourceId: note.id, title: note.title, resourceKind: "note", viewState: { scrollTop: 0 } });
+}
 function tabInsertionIndex(event: Pick<ReactDragEvent<HTMLElement>, "target" | "currentTarget" | "clientX">, tabs: Tab[], previousIndex?: number): number {
   const tabElements = [...event.currentTarget.querySelectorAll<HTMLElement>("[data-tab-index]")];
   if (!tabElements.length) return 0;
@@ -1071,7 +1058,7 @@ function tabInsertionIndex(event: Pick<ReactDragEvent<HTMLElement>, "target" | "
   return Math.max(0, Math.min(tabs.length, next));
 }
 function reorderTabs(state: WorkspaceState, paneId: string, tabId: string, insertionIndex: number): WorkspaceState { let changed = false; const root = map(state.root, paneId, (pane) => { const fromIndex = pane.tabs.findIndex((tab) => tab.id === tabId); if (fromIndex < 0) return pane; const targetIndex = Math.max(0, Math.min(pane.tabs.length - 1, insertionIndex > fromIndex ? insertionIndex - 1 : insertionIndex)); if (targetIndex === fromIndex) return pane; const tabs = [...pane.tabs]; const [tab] = tabs.splice(fromIndex, 1); tabs.splice(targetIndex, 0, tab); changed = true; return { ...pane, tabs }; }); return changed ? { ...state, root } : state; }
-function moveTab(state: WorkspaceState, sourcePaneId: string, destinationPaneId: string, tabId: string, insertionIndex: number): WorkspaceState { if (sourcePaneId === destinationPaneId) return reorderTabs(state, sourcePaneId, tabId, insertionIndex); const source = findPane(state.root, sourcePaneId); const destination = findPane(state.root, destinationPaneId); const sourceIndex = source?.tabs.findIndex((tab) => tab.id === tabId) ?? -1; if (!source || !destination || sourceIndex < 0) return state; const tab = source.tabs[sourceIndex]; if (destination.tabs.some((item) => item.resourceId === tab.resourceId && item.resourceKind === tab.resourceKind)) return state; const sourceTabs = source.tabs.filter((item) => item.id !== tabId); const sourceActiveTabId = source.activeTabId === tabId ? sourceTabs[Math.min(sourceIndex, sourceTabs.length - 1)]?.id ?? null : source.activeTabId; const withoutSource = map(state.root, sourcePaneId, (pane) => sourceTabs.length ? { ...pane, tabs: sourceTabs, activeTabId: sourceActiveTabId } : null); const root = map(withoutSource, destinationPaneId, (pane) => { const tabs = [...pane.tabs]; tabs.splice(Math.max(0, Math.min(insertionIndex, tabs.length)), 0, tab); return { ...pane, tabs, activeTabId: tab.id }; }); return root ? { ...state, root } : state; }
+function moveTab(state: WorkspaceState, sourcePaneId: string, destinationPaneId: string, tabId: string, insertionIndex: number): WorkspaceState { if (sourcePaneId === destinationPaneId) return reorderTabs(state, sourcePaneId, tabId, insertionIndex); const source = findPane(state.root, sourcePaneId); const destination = findPane(state.root, destinationPaneId); const sourceIndex = source?.tabs.findIndex((tab) => tab.id === tabId) ?? -1; if (!source || !destination || sourceIndex < 0) return state; const tab = source.tabs[sourceIndex]; const sourceTabs = source.tabs.filter((item) => item.id !== tabId); const sourceActiveTabId = source.activeTabId === tabId ? sourceTabs[Math.min(sourceIndex, sourceTabs.length - 1)]?.id ?? null : source.activeTabId; const withoutSource = map(state.root, sourcePaneId, (pane) => sourceTabs.length ? { ...pane, tabs: sourceTabs, activeTabId: sourceActiveTabId } : null); const root = map(withoutSource, destinationPaneId, (pane) => { const tabs = [...pane.tabs]; tabs.splice(Math.max(0, Math.min(insertionIndex, tabs.length)), 0, tab); return { ...pane, tabs, activeTabId: tab.id }; }); return root ? { ...state, root } : state; }
 function moveTabToSplit(state: WorkspaceState, sourcePaneId: string, targetPaneId: string, tabId: string, position: SplitPosition): WorkspaceState { const source = findPane(state.root, sourcePaneId); const target = findPane(state.root, targetPaneId); const index = source?.tabs.findIndex((tab) => tab.id === tabId) ?? -1; if (!source || !target || index < 0 || (sourcePaneId === targetPaneId && source.tabs.length < 2)) return state; const tab = source.tabs[index], remaining = source.tabs.filter((item) => item.id !== tabId); const activeTabId = source.activeTabId === tabId ? remaining[Math.min(index, remaining.length - 1)]?.id ?? null : source.activeTabId; const withoutSource = map(state.root, sourcePaneId, (pane) => remaining.length ? { ...pane, tabs: remaining, activeTabId } : null); const root = map(withoutSource, targetPaneId, (pane) => { const newPane: Pane = { kind: "pane", id: crypto.randomUUID(), tabs: [tab], activeTabId: tab.id }; const before = position === "left" || position === "above"; return { kind: "split", id: crypto.randomUUID(), axis: position === "left" || position === "right" ? "horizontal" : "vertical", ratio: .5, first: before ? newPane : pane, second: before ? pane : newPane }; }); return root ? { ...state, root } : state; }
 function renameResource(node: Node | null, resourceId: string, resourceKind: Tab["resourceKind"], title: string): Node | null { if (!node) return null; if (node.kind === "pane") return { ...node, tabs: node.tabs.map((tab) => tab.resourceId === resourceId && tab.resourceKind === resourceKind ? { ...tab, title } : tab) }; return { ...node, first: renameResource(node.first, resourceId, resourceKind, title)!, second: renameResource(node.second, resourceId, resourceKind, title)! }; }
 function splitAt(state: WorkspaceState, id: string, position: SplitPosition, newPaneId: string): WorkspaceState { return { ...state, root: map(state.root, id, (value) => { const axis = position === "left" || position === "right" ? "horizontal" : "vertical"; const newPane = pane(newPaneId); const newFirst = position === "left" || position === "above"; return { kind: "split", id: crypto.randomUUID(), axis, ratio: .5, first: newFirst ? newPane : value, second: newFirst ? value : newPane }; }) }; }
@@ -1079,25 +1066,4 @@ function setSplitRatio(state: WorkspaceState, id: string, ratio: number): Worksp
 function updateSplit(node: Node | null, id: string, update: (split: Split) => Split): Node | null { if (!node || node.kind === "pane") return node; if (node.id === id) return update(node); return { ...node, first: updateSplit(node.first, id, update)!, second: updateSplit(node.second, id, update)! }; }
 function closePane(state: WorkspaceState, id: string): WorkspaceState { return closePaneInState(state, id); }
 function close(state: WorkspaceState, id: string, tab: string): WorkspaceState { return closeTabInState(state, id, tab); }
-function removeResourceFromWorkspace(state: WorkspaceState, resourceId: string, kind: "note" | "document"): WorkspaceState {
-  const matches = (tab: Tab) => tab.resourceId === resourceId && (kind === "note" ? tab.resourceKind === "note" : tab.resourceKind !== "note");
-  const prune = (node: Node | null): Node | null => {
-    if (!node) return null;
-    if (node.kind === "split") return { ...node, first: prune(node.first)!, second: prune(node.second)! };
-    const tabs = node.tabs.filter((tab) => !matches(tab));
-    const activeTabId = tabs.some((tab) => tab.id === node.activeTabId) ? node.activeTabId : tabs[0]?.id ?? null;
-    return { ...node, tabs, activeTabId };
-  };
-  const root = prune(state.root);
-  const removeClosed = (items: ClosedItem[]): ClosedItem[] => {
-    const result: ClosedItem[] = [];
-    for (const item of items) {
-      if (isClosedTab(item)) { if (!matches(item.tab)) result.push(item); }
-      else if (isClosedPane(item)) { const pane = { ...item.pane, tabs: item.pane.tabs.filter((tab) => !matches(tab)) }; if (pane.tabs.length) result.push({ ...item, pane }); }
-      else result.push(item);
-    }
-    return result;
-  };
-  return { ...state, root, recentlyClosed: removeClosed(state.recentlyClosed) };
-}
 function message(value: unknown) { return value instanceof Error ? value.message : String(value); }

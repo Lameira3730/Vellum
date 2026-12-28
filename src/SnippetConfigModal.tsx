@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { RotateCcw, X } from "lucide-react";
+import { OverlayPortal } from "./OverlayPortal";
 import {
   formatNumberWithUnit,
   normalizeHexColor,
@@ -140,7 +141,7 @@ export function SnippetConfigModal({
   const anyModified = manifest.parameters.some((param) => draftValues[param.id] !== param.default);
 
   return (
-    <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onCancel(); }}>
+    <OverlayPortal className="modal-backdrop" dismiss={onCancel} dismissOnBackdrop>
       <section className="dialog snippet-config-dialog" role="dialog" aria-labelledby="snippet-config-title" onMouseDown={(event) => event.stopPropagation()}>
         <header>
           <div>
@@ -216,7 +217,7 @@ export function SnippetConfigModal({
           </div>
         </div>
       </section>
-    </div>
+    </OverlayPortal>
   );
 }
 

@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Note tab scroll restoration regression</title>
+    <style>
+      body { margin: 0; font: 14px system-ui, sans-serif; }
+      #app { width: min(100vw, 900px); height: min(100vh, 760px); margin: 20px auto; }
+      .workspace-pane { height: 100%; }
+      .pane-header { min-height: 36px; }
+      .pane-content { min-height: 0; }
+      .harness-controls { display: flex; gap: 8px; padding: 8px 12px; }
+      #result { white-space: pre-wrap; }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <pre id="result">Loading note editor…</pre>
+    <script type="module">
+      import React from "react";
+      import { createRoot } from "react-dom/client";
+      import { flushSync } from "react-dom";
+      import "/src/App.css";
+      import NoteEditor from "/src/NoteEditor.tsx";
+
+      const space = { id: "harness-space", name: "Harness", archived: false, metadataJson: "{}", createdAt: 1, updatedAt: 1 };
+      const note = (id, title) => ({ id, spaceId: space.id, title, content: "", updatedAt: 1 });
+      const notes = [note("note-a", "Note A"), note("note-b", "Note B")];
+      window.__TAURI_INTERNALS__ = { invoke: async (command) => {
+        if (command === "list_spaces") return [space];
+        if (command === "list_notes") return notes;
+        if (command === "get_view_preferences") return null;
+        throw new Error(`Unexpected harness invoke: ${command}`);
+      } };
+
+      const longContent = (title) => `# ${title}\n\n${Array.from({ length: 240 }, (_, index) => `Paragraph ${index + 1}: ${title} has enough content to create a real editor scroll range. This line stays plain Markdown for the first A → B → A regression.`).join("\n\n")}`;
+      const content = { "note-a": longContent("Note A"), "note-b": longContent("Note B") };
+      const tabs = [{ id: "tab-a", noteId: "note-a", title: "Note A" }, { id: "tab-b", noteId: "note-b", title: "Note B" }, { id: "tab-c", noteId: "note-a", title: "Note A duplicate" }];
+      const views = Object.fromEntries(tabs.map(({ id }) => [id, { scrollTop: 0, scrollLeft: 0, cursor: 0, selectionAnchor: 0, editorMode: "live" }]));
+      let active = "tab-a";
+      const root = createRoot(document.getElementById("app"));
+      const report = [];
+      const progress = (text) => { document.getElementById("result").textContent = text; };
+      const wait = async (test, label) => { const end = Date.now() + 8000; while (!test()) { if (Date.now() > end) throw new Error(`Timed out: ${label}`); await new Promise((resolve) => setTimeout(resolve, 40)); } };
+      const editorFor = (id) => document.querySelector(`[data-harness-tab="${id}"]:not([hidden]) .cm-scroller`);
+      const draw = () => root.render(React.createElement("article", { className: "workspace-pane" },
+        React.createElement("header", { className: "pane-header" },
+          ...tabs.map(({ id, title }) => React.createElement("button", { key: id, onClick: () => { window.dispatchEvent(new Event("vellum:flush-note-view-state")); active = id; draw(); } }, title))),
+        React.createElement("div", { className: "pane-content" },
+          ...tabs.map(({ id, noteId, title }) => {
+            return React.createElement("div", { key: `${id}:${noteId}`, className: "pane-note-tab-content", "data-harness-tab": id, hidden: active !== id }, React.createElement(NoteEditor, {
+              noteId, spaceId: space.id, paneId: "harness-pane", tabId: id, title, content: content[noteId], active: active === id, viewState: views[id],
+              onViewStateChange: (next) => { views[id] = { ...views[id], ...next }; }, onChange: () => {}, onRename: async () => {}, startTitleEdit: false, onTitleEditStarted: () => {},
+            }));
+          }))));
+      const switchTo = (id) => { window.dispatchEvent(new Event("vellum:flush-note-view-state")); flushSync(() => { active = id; draw(); }); };
+      const checkSequence = async (label, delay, sourceId = "tab-a", otherId = "tab-b") => {
+        switchTo(sourceId);
+        await wait(() => editorFor(sourceId)?.clientHeight > 0, `${label}: source visible`);
+        const editor = editorFor(sourceId);
+        const range = editor.scrollHeight - editor.clientHeight;
+        const target = Math.floor(range * 0.72);
+        if (target < 40) throw new Error(`${label}: Note A did not render a scroll range (${range}px)`);
+        editor.scrollTop = target;
+        editor.dispatchEvent(new Event("scroll"));
+        const expected = editor.scrollTop;
+        progress(`${label}: set visible scroll to ${expected} (range ${range})`);
+        if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+        switchTo(otherId);
+        progress(`${label}: switched to other tab`);
+        await wait(() => document.querySelector(`[data-harness-tab="${otherId}"]`)?.hidden === false, `${label}: other tab visible`);
+        switchTo(sourceId);
+        progress(`${label}: switched back to source`);
+        await wait(() => document.querySelector(`[data-harness-tab="${sourceId}"]`)?.hidden === false, `${label}: source visible`);
+        await new Promise((resolve) => setTimeout(resolve, 120));
+        const actual = editorFor(sourceId).scrollTop;
+        const saved = views[sourceId].scrollTop;
+        const pane = editorFor(sourceId).closest(".pane-note-tab-content").parentElement;
+        const ok = Math.abs(actual - expected) < 3 && Math.abs(saved - expected) < 3;
+        report.push({ label, expected, saved, actual, paneScrollTop: pane.scrollTop, paneOverflowY: getComputedStyle(pane).overflowY, ok });
+        if (!ok) throw new Error(`${label}: expected ${expected}, saved ${saved}, visible ${actual}`);
+      };
+      draw();
+      progress("Rendered editors; waiting for initial CodeMirror layout…");
+      try {
+        await wait(() => editorFor("tab-a")?.clientHeight > 0, "initial CodeMirror layout");
+        progress("Initial layout ready; running immediate switch…");
+        await checkSequence("immediate A → B → A", 0);
+        progress("Immediate switch passed; running debounced switch…");
+        await checkSequence("debounced A → B → A", 260);
+        await checkSequence("duplicate note instance", 0, "tab-a", "tab-c");
+        const setMode = async (tabId, mode) => {
+          switchTo(tabId);
+          document.querySelector(`[data-harness-tab="${tabId}"] .note-editor-mode-menu > button`).click();
+          const index = mode === "live" ? 1 : mode === "source" ? 2 : 3;
+          await wait(() => document.querySelector(`[data-harness-tab="${tabId}"] .note-editor-mode-popover [role="menuitemradio"]:nth-child(${index})`), `mode menu opened for ${mode}`);
+          document.querySelector(`[data-harness-tab="${tabId}"] .note-editor-mode-popover [role="menuitemradio"]:nth-child(${index})`).click();
+          await wait(() => document.querySelector(`[data-harness-tab="${tabId}"] .note-editor`)?.dataset.editorMode === mode, `${tabId} ${mode} mode`);
+        };
+        await setMode("tab-a", "reading");
+        await checkSequence("Reading Mode A → B → A", 0);
+        await setMode("tab-a", "live");
+        await checkSequence("Live Preview A → B → A", 0);
+        document.getElementById("result").textContent = JSON.stringify({ ok: true, rendered: true, results: report }, null, 2);
+      } catch (error) {
+        document.getElementById("result").textContent = JSON.stringify({ ok: false, rendered: true, results: report, error: String(error) }, null, 2);
+        throw error;
+      }
+    </script>
+  </body>
+</html>

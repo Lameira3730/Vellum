@@ -1,0 +1,71 @@
+<!doctype html>
+<html data-theme="light"><head><meta charset="utf-8"><title>Vellum resize interaction regression</title></head>
+<body><link rel="stylesheet" href="/src/App.css"><main style="display:flex;width:720px;height:340px;gap:12px">
+  <aside id="sidebar" style="width:220px;min-width:176px;border-inline-end:1px solid;padding:12px">Sidebar <button>Focusable content</button></aside>
+  <div id="sidebar-handle" class="sidebar-resizer" style="position:relative;inset:auto;flex:0 0 6px"></div>
+  <section id="workspace" style="flex:1;display:flex;min-width:0"><div id="pane-a" style="width:50%;border:1px solid">Pane A</div><div id="divider" class="workspace-divider is-horizontal" style="flex:0 0 7px"></div><div id="pane-b" style="flex:1;border:1px solid">Pane B</div></section>
+  <div id="divider-y" class="workspace-divider is-vertical" style="width:320px;height:7px;flex:none"></div>
+</main><p id="selectable">Text remains selectable after resize.</p><pre id="result">running</pre>
+<script type="module">
+import { beginResizeInteraction } from "/src/resizeInteraction.ts";
+
+let width = 220;
+let ratio = .5;
+let verticalRatio = .5;
+let cleanup = null;
+function render() {
+  document.getElementById("sidebar").style.width = `${width}px`;
+  document.getElementById("pane-a").style.width = `${ratio * 100}%`;
+}
+function bindHandle(id, classes, onMove, onFinish) {
+  document.getElementById(id).onpointerdown = (event) => {
+    cleanup?.();
+    cleanup = beginResizeInteraction(event, { bodyClasses: classes, onMove, onFinish });
+  };
+}
+bindHandle("sidebar-handle", ["is-resizing-sidebar"], (event) => { width = Math.max(176, Math.min(320, 220 + event.clientX - 100)); render(); }, () => {});
+bindHandle("divider", ["is-resizing-workspace", "is-resizing-workspace-horizontal"], (event) => { ratio = Math.max(.25, Math.min(.75, (event.clientX - 320) / 380)); render(); }, () => {});
+bindHandle("divider-y", ["is-resizing-workspace", "is-resizing-workspace-vertical"], (event) => { verticalRatio = Math.max(.25, Math.min(.75, (event.clientY - 40) / 240)); }, () => {});
+
+function fire(target, type, x, id = 1, y = 100) {
+  target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: id, isPrimary: true, button: type === "pointerdown" ? 0 : -1, clientX: x, clientY: y }));
+}
+function check(value, label) { if (!value) throw new Error(label); }
+const wait = () => new Promise((resolve) => setTimeout(resolve, 30));
+try {
+  const handle = document.getElementById("sidebar-handle");
+  fire(handle, "pointerdown", 100); await wait();
+  check(document.body.classList.contains("is-resizing-layout"), "sidebar resize did not enter active state");
+  check(getComputedStyle(document.getElementById("selectable")).userSelect === "none", "text selection was not disabled during sidebar resize");
+  check(getComputedStyle(document.getElementById("selectable")).cursor === "col-resize", "sidebar cursor did not remain horizontal-resize");
+  fire(window, "pointermove", 185); await wait();
+  check(width === 305, "sidebar did not resize after pointer left the handle");
+  fire(window, "pointerup", 185); await wait();
+  check(!document.body.classList.contains("is-resizing-layout"), "pointer release did not restore interaction state");
+  check(getComputedStyle(document.getElementById("selectable")).userSelect !== "none", "text selection stayed disabled after release");
+
+  const divider = document.getElementById("divider");
+  const originalRatio = ratio;
+  fire(divider, "pointerdown", 510, 2); await wait(); fire(window, "pointermove", 560, 2); await wait();
+  check(ratio !== originalRatio, "workspace divider did not resize its panes");
+  fire(divider, "lostpointercapture", 560, 2); await wait();
+  check(!document.body.classList.contains("is-resizing-layout"), "lost pointer capture did not clean up resize state");
+
+  fire(document.getElementById("divider-y"), "pointerdown", 160, 6); await wait();
+  check(getComputedStyle(document.getElementById("selectable")).cursor === "row-resize", "vertical divider cursor was not maintained");
+  fire(window, "pointermove", 160, 6, 190); await wait();
+  check(verticalRatio > .5, "vertical workspace divider did not update its pane ratio");
+  fire(window, "pointerup", 160, 6, 190); await wait();
+
+  fire(handle, "pointerdown", 100, 3); await wait(); fire(window, "pointermove", 140, 3); await wait();
+  fire(window, "pointercancel", 140, 3); await wait();
+  check(!document.body.classList.contains("is-resizing-layout"), "pointer cancellation did not restore normal interaction");
+  check(getComputedStyle(document.getElementById("selectable")).userSelect !== "none", "selection remained disabled after cancellation");
+  fire(handle, "pointerdown", 100, 4); await wait(); window.dispatchEvent(new Event("blur")); await wait();
+  check(!document.body.classList.contains("is-resizing-layout"), "window blur did not clean up resize state");
+  fire(handle, "pointerdown", 100, 5); await wait(); cleanup(); await wait();
+  check(!document.body.classList.contains("is-resizing-layout"), "unmount cleanup did not restore interaction state");
+  check(getComputedStyle(document.getElementById("selectable")).userSelect !== "none", "normal text selection was not restored");
+  document.getElementById("result").textContent = "PASS: sidebar and split resizing, pointer travel outside the handle, active selection suppression, release, lost capture, cancellation, blur/unmount cleanup, and restored selection.";
+} catch (error) { document.getElementById("result").textContent = `FAIL: ${error}`; }
+</script></body></html>

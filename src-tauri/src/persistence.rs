@@ -1794,12 +1794,10 @@ impl Repository {
         let delete_record = space_id.is_none() || remaining == 0;
         let mut staged = None;
         if delete_record {
-            if let Some(path) = path.filter(|_| storage_mode == "managed") {
-                if path.exists() {
-                    let stage = path.with_file_name(format!(".vellum-delete-{}", Uuid::new_v4()));
-                    fs::rename(&path, &stage).map_err(|e| format!("Unable to stage resource file for deletion: {e}"))?;
-                    staged = Some((path, stage));
-                }
+            if let Some(path) = path.filter(|path| storage_mode == "managed" && path.exists()) {
+                let stage = path.with_file_name(format!(".vellum-delete-{}", Uuid::new_v4()));
+                fs::rename(&path, &stage).map_err(|e| format!("Unable to stage resource file for deletion: {e}"))?;
+                staged = Some((path, stage));
             }
             if let Err(error) = tx.execute("DELETE FROM documents WHERE id=?1", params![id]).map_err(database_error) {
                 if let Some((original, stage)) = staged { let _ = fs::rename(stage, original); }

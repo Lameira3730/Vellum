@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
+import { workspaceSplitChildFlex } from "../src/workspaceHistory.ts";
 
 const css = readFileSync(new URL("../src/App.css", import.meta.url), "utf8");
 const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
@@ -40,4 +41,14 @@ test("workspace and viewer descendants can shrink inside the sidebar-bounded con
   assert.match(rule(".workspace-pane"), /min-width:\s*0/);
   assert.match(rule(".pane-content"), /min-width:\s*0/);
   assert.match(rule(".pdf-viewer"), /min-width:\s*0/);
+});
+
+test("maximized split paths fill each ancestor while preserving the original ratios for restore", () => {
+  assert.equal(workspaceSplitChildFlex(0.35, true, true), "1 1 0");
+  assert.equal(workspaceSplitChildFlex(0.65, false, true), "0.65 1 0");
+  assert.equal(workspaceSplitChildFlex(0.35, true, false), "0.35 1 0");
+  assert.equal(workspaceSplitChildFlex(0.65, true, false), "0.65 1 0");
+  assert.match(readFileSync(new URL("../src/Workspace.tsx", import.meta.url), "utf8"), /workspaceSplitChildFlex\(ratio, firstVisible, Boolean\(maximizedPaneId\)\)/);
+  assert.match(readFileSync(new URL("../src/Workspace.tsx", import.meta.url), "utf8"), /workspaceSplitChildFlex\(1 - ratio, secondVisible, Boolean\(maximizedPaneId\)\)/);
+  assert.match(css, /\.workspace-split-child\.is-hidden,[\s\S]*?\.workspace-divider\.is-hidden\s*\{\s*display:\s*none;/);
 });

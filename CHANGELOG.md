@@ -4,6 +4,40 @@ All notable changes to Vellum will be documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Vellum follows [Semantic Versioning](https://semver.org/).
 
+## [0.9.1] — 2026-12-28 (Beta)
+
+Vellum 0.9.1 is an incremental update focused on safer library actions, reliable workspace state, and more consistent editing across macOS and Windows.
+
+### Improved
+- Made note and document removal safer. Removing a Space association preserves shared managed files, and deleting referenced documents never removes their external originals.
+- Improved typography and control consistency across settings, dialogs, resource menus, and the workspace.
+- Kept the sidebar in the shared application layout at desktop widths and improved split and sidebar resizing behavior, including on Windows.
+- Added nested modal layer management and focus handling so dialogs remain usable when opened over other dialogs.
+- Preserved independent state for multiple instances of the same note or PDF, including PDF page and zoom, note cursor and selection, scroll position, editor mode, and PDF reading mode.
+- Improved drag classification so internal workspace drags and native file drops are handled by the correct path.
+- Improved Markdown list indentation and rich-text list paste. Live Preview now hides heading and presentation syntax until its element is active for editing, including all six heading levels.
+- Fixed maximized workspace panes to fill the available workspace area while preserving nested splits and the original layout for restoration.
+
+### Fixed
+- Prevented pending note writes and shared document associations from being lost during deletion.
+- Corrected list wrapping, pane scroll restoration, PDF resize behavior, and editor state restoration across tab changes.
+- Prevented repeated image insertion when a desktop file drop is delivered through both native and WebView event paths.
+- Corrected modal stacking and hidden-pane hit testing.
+
+### Platform compatibility
+- Release packages are built for macOS Apple Silicon and Intel, and Windows x64 and x86. Windows x86 packages are compatibility builds; Vellum's supported Windows target remains x64.
+- macOS release packages use ad-hoc signing and are not notarized. Windows installers are not Authenticode-signed. Gatekeeper or SmartScreen warnings may appear.
+
+### Installation and updates
+- Install from the platform package attached to the [GitHub release](https://github.com/Lameira3730/vellum/releases): a macOS DMG or Windows NSIS installer. Windows ZIP downloads contain the corresponding installer and are not portable applications.
+- Existing installations can check under **Settings → About → Check for updates**. Automatic startup checks are enabled by default and can be changed in About settings. Core Vellum features remain available offline; update checks require an internet connection.
+
+### Known beta limitations
+- Windows installer and interactive runtime verification still require the Windows release runner and Windows 10/11 hosts.
+- Full-library backup and restore remain macOS-only.
+- Operating-system signing and notarization are not configured. Tauri updater artifacts use the existing minisign signing setup.
+- The frontend bundle still exceeds Vite's 500 kB chunk warning threshold.
+
 ## [0.9.0] — 2026-12-27 (Beta)
 
 Initial public beta release of Vellum.

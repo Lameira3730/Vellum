@@ -4,7 +4,7 @@
 
 Vellum is a free, open-source, offline-first desktop application for studying, academic organization, document management, and personal knowledge. Built with **Rust**, **Tauri 2**, **React**, **TypeScript**, **Vite**, and **SQLite**, Vellum keeps all user data on your device with no accounts, no cloud sync, no telemetry, and no external network services required at runtime.
 
-> **Status:** Preparing `v0.9.0` beta release. No prebuilt installers are published yet.
+> **Current release:** `v0.9.1` beta. Download the macOS DMG or Windows installer from [GitHub Releases](https://github.com/Lameira3730/vellum/releases) when the release is published. Windows x86 packages are also provided for compatibility; Windows runtime validation remains in progress.
 
 ## Features
 
@@ -47,8 +47,14 @@ Community-created themes, snippets, and schemes retain their own independent lic
 
 | Platform | Status | Notes |
 | --- | --- | --- |
-| **macOS** (Apple Silicon & Intel) | Primary target | Native vibrancy materials, full `.velbackup` backup & restore, notifications, and file dialogs. Release `.app` bundling verified locally on macOS. |
-| **Windows 10 / 11** (x64) | Supported target (beta limitations) | Shared Rust/React codebase with Acrylic material support. **`restore_library_backup` is currently macOS-only** (`src-tauri/src/snapshot_commands.rs`), and Windows CI / runtime verification is still pending. |
+| **macOS** (Apple Silicon & Intel) | Supported | Native vibrancy materials, `.velbackup` backup & restore, notifications, and file dialogs. Builds use ad-hoc signing and are not notarized. |
+| **Windows 10 / 11** (x64) | Supported beta target | Shared Rust/React codebase with Acrylic material support. Windows x64 and x86 installer packages are built; interactive runtime and installer verification on Windows remain pending. `restore_library_backup` is currently macOS-only. |
+
+## Installation & Updates
+
+Install Vellum from the platform package attached to the [GitHub release](https://github.com/Lameira3730/vellum/releases): a DMG for macOS or an NSIS installer for Windows. The Windows ZIP contains the matching NSIS installer and is not a portable application.
+
+To update an existing installation, open **Settings → About → Check for updates**. Automatic startup checks are enabled by default and can be changed there. Update checks require an internet connection; Vellum's core library and study features continue to work offline. Keep the existing application data folder in place so the update can reuse the current library.
 
 ## Development
 

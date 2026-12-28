@@ -3,9 +3,10 @@ export type WorkspaceTabViewState = {
   scrollLeft?: number;
   cursor?: number;
   selectionAnchor?: number;
+  editorMode?: "source" | "live" | "reading";
   pdfPage?: number;
   zoom?: number;
-  zoomMode?: "fit-width" | "manual";
+  zoomMode?: "fit-page" | "fit-width" | "manual";
 };
 
 export type WorkspaceTab = {
@@ -34,6 +35,11 @@ export type WorkspaceSplit = {
 };
 
 export type WorkspaceNode = WorkspacePane | WorkspaceSplit;
+
+/** Keeps the persisted split proportions while allowing the active max path to fill each ancestor. */
+export function workspaceSplitChildFlex(ratio: number, visible: boolean, maximized: boolean): string {
+  return maximized && visible ? "1 1 0" : `${ratio} 1 0`;
+}
 
 export type ClosedTab = {
   kind?: "tab";
@@ -95,6 +101,93 @@ export function findPane(node: WorkspaceNode | null, id: string): WorkspacePane 
   if (!node) return null;
   if (node.kind === "pane") return node.id === id ? node : null;
   return findPane(node.first, id) ?? findPane(node.second, id);
+}
+
+export function updateTabViewState<T extends WorkspaceHistoryState>(
+  state: T,
+  tabId: string,
+  readingState: Partial<WorkspaceTabViewState>,
+): T {
+  let changed = false;
+  const root = updateTabById(state.root, tabId, (tab) => {
+    const viewState = { ...tab.viewState, ...readingState };
+    if (Object.keys(readingState).every((key) => tab.viewState[key as keyof WorkspaceTabViewState] === viewState[key as keyof WorkspaceTabViewState])) return tab;
+    changed = true;
+    return { ...tab, viewState };
+  });
+  return changed ? { ...state, root } : state;
+}
+
+function updateTabById(node: WorkspaceNode | null, tabId: string, update: (tab: WorkspaceTab) => WorkspaceTab): WorkspaceNode | null {
+  if (!node) return null;
+  if (node.kind === "pane") {
+    const index = node.tabs.findIndex((tab) => tab.id === tabId);
+    if (index < 0) return node;
+    const tabs = [...node.tabs];
+    tabs[index] = update(tabs[index]);
+    return tabs[index] === node.tabs[index] ? node : { ...node, tabs };
+  }
+  const first = updateTabById(node.first, tabId, update);
+  if (first !== node.first) return { ...node, first: first! };
+  const second = updateTabById(node.second, tabId, update);
+  return second === node.second ? node : { ...node, second: second! };
+}
+
+export function openResourceInPane<T extends WorkspaceHistoryState>(
+  state: T,
+  paneId: string,
+  mode: "new" | "replace",
+  resource: Omit<WorkspaceTab, "id">,
+): T {
+  const root = mapPane(state.root, paneId, (pane) => {
+    if (mode === "replace") {
+      const existing = pane.tabs.find((tab) => tab.resourceId === resource.resourceId && tab.resourceKind === resource.resourceKind);
+      if (existing) return { ...pane, activeTabId: existing.id };
+      if (pane.activeTabId) return {
+        ...pane,
+        tabs: pane.tabs.map((tab) => tab.id === pane.activeTabId ? { ...tab, ...resource } : tab),
+      };
+    }
+    const tab: WorkspaceTab = { ...resource, id: crypto.randomUUID(), viewState: { ...resource.viewState } };
+    return { ...pane, tabs: [...pane.tabs, tab], activeTabId: tab.id };
+  });
+  return root === state.root ? state : { ...state, root };
+}
+
+export function duplicateTabInPane<T extends WorkspaceHistoryState>(state: T, paneId: string, tabId: string): T {
+  const root = mapPane(state.root, paneId, (pane) => {
+    const source = pane.tabs.find((tab) => tab.id === tabId);
+    if (!source) return pane;
+    const tab = { ...source, id: crypto.randomUUID(), viewState: { ...source.viewState } };
+    return { ...pane, tabs: [...pane.tabs, tab], activeTabId: tab.id };
+  });
+  return root === state.root ? state : { ...state, root };
+}
+
+export function removeResourceFromWorkspace<T extends WorkspaceHistoryState>(state: T, resourceId: string, kind: "note" | "document"): T {
+  const matches = (tab: WorkspaceTab) => tab.resourceId === resourceId && (kind === "note" ? tab.resourceKind === "note" : tab.resourceKind !== "note");
+  const prune = (node: WorkspaceNode | null): WorkspaceNode | null => {
+    if (!node) return null;
+    if (node.kind === "split") return { ...node, first: prune(node.first)!, second: prune(node.second)! };
+    const tabs = node.tabs.filter((tab) => !matches(tab));
+    const activeTabId = tabs.some((tab) => tab.id === node.activeTabId) ? node.activeTabId : tabs[0]?.id ?? null;
+    return { ...node, tabs, activeTabId };
+  };
+  const root = prune(state.root);
+  const recentlyClosed: ClosedItem[] = [];
+  for (const item of state.recentlyClosed) {
+    if (isClosedTab(item)) {
+      if (!matches(item.tab)) recentlyClosed.push(item);
+      continue;
+    }
+    if (isClosedPane(item)) {
+      const pane = { ...item.pane, tabs: item.pane.tabs.filter((tab) => !matches(tab)) };
+      if (pane.tabs.length) recentlyClosed.push({ ...item, pane });
+      continue;
+    }
+    recentlyClosed.push(item);
+  }
+  return { ...state, root, recentlyClosed };
 }
 
 export function paneIds(node: WorkspaceNode | null): string[] {
@@ -242,9 +335,6 @@ export function restoreClosedTabAt<T extends WorkspaceHistoryState>(state: T, in
   const targetPane = findPane(state.root, paneId);
   if (!targetPane) return state;
   const recentlyClosed = state.recentlyClosed.filter((_, itemIndex) => itemIndex !== index);
-  if (targetPane.tabs.some((tab) => tab.resourceId === entry.tab.resourceId && tab.resourceKind === entry.tab.resourceKind)) {
-    return { ...state, recentlyClosed };
-  }
   const { tabIds } = collectIds(state.root);
   const tabId = tabIds.has(entry.tab.id) ? crypto.randomUUID() : entry.tab.id;
   const restoredTab: WorkspaceTab = { ...entry.tab, id: tabId, viewState: { ...entry.tab.viewState } };

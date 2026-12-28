@@ -32,6 +32,17 @@ test("stale completion cannot clear a newer revision and saves are ordered", asy
   assert.equal(buffer.get("note"), undefined);
 });
 
+test("duplicate note tab instances share the resource autosave queue", async () => {
+  const writes: string[] = [];
+  const buffer = new PendingNoteBuffer(async (id, content) => { assert.equal(id, "shared-note"); writes.push(content); return { content, updatedAt: writes.length }; });
+  // Both editor instances stage against the same note identity; the latest shared
+  // document revision is what the resource-level autosave commits.
+  buffer.stage("shared-note", "first editor edit");
+  buffer.stage("shared-note", "second editor sees and extends shared content");
+  await buffer.save("shared-note");
+  assert.deepEqual(writes, ["second editor sees and extends shared content"]);
+});
+
 test("snapshot flush uses authorization and aborts on a failed note", async () => {
   const coordinator = new SnapshotPreparationCoordinator();
   let fail = true;

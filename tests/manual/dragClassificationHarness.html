@@ -1,0 +1,52 @@
+<!doctype html>
+<html data-theme="light"><head><meta charset="utf-8"><title>Vellum drag classification regression</title></head>
+<body><link rel="stylesheet" href="/src/App.css"><main style="padding:24px;display:grid;gap:14px">
+  <h1>Drag classification harness</h1>
+  <article class="note-editor" id="markdown">Selectable Markdown editor text for drag regression.</article>
+  <article class="pdf-viewer" id="pdf">Selectable PDF viewer text for drag regression.</article>
+  <button id="tab">Internal workspace tab</button><button id="space">Space row</button><button id="folder">Folder row</button>
+  <div id="overlay-root"></div><pre id="result">running</pre>
+</main>
+<script type="module">
+import { NativeExternalDragSession, shouldShowExternalDropFeedback } from "/src/data/dragProtocol.ts";
+const session = new NativeExternalDragSession();
+const result = document.getElementById("result");
+let internalKind = null;
+let overlay = null;
+function render(overNote = false) {
+  const visible = shouldShowExternalDropFeedback(session, internalKind, overNote);
+  if (visible && !overlay) {
+    overlay = document.createElement("div");
+    overlay.className = "external-drop-feedback";
+    overlay.innerHTML = "<span>Drop files to import</span>";
+    document.getElementById("overlay-root").append(overlay);
+  } else if (!visible && overlay) { overlay.remove(); overlay = null; }
+  return visible;
+}
+function check(value, message) { if (!value) throw new Error(message); }
+try {
+  for (const id of ["markdown", "pdf"]) {
+    const node = document.getElementById(id);
+    const range = document.createRange(); range.selectNodeContents(node);
+    const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range);
+    node.dispatchEvent(new DragEvent("dragstart", { bubbles: true, cancelable: true }));
+    check(!session.enter(null, []), `${id} text classified as external file`);
+    check(!render(id === "markdown"), `${id} text displayed the import overlay`);
+  }
+  for (const [kind, path] of [["workspace-tab", "/tmp/note.md"], ["space", "/tmp/note.md"], ["folder", "/tmp/note.md"]]) {
+    internalKind = kind;
+    check(!session.enter(internalKind, [path]), `${kind} drag classified as external`);
+    check(!render(false), `${kind} drag displayed the import overlay`);
+  }
+  internalKind = null;
+  check(session.enter(null, ["/tmp/unsupported.bin"]) === false && !render(false), "unsupported payload displayed the import overlay");
+  check(session.enter(null, ["/tmp/notes.md"]) && render(false), "supported Markdown file did not display the overlay");
+  session.cancel(); check(!render(false), "cancelled drag left the overlay visible");
+  check(session.enter(null, ["/tmp/paper.pdf"]) && render(false), "supported PDF did not display the overlay");
+  check(session.consumeDrop(null, ["/tmp/paper.pdf"])?.length === 1, "supported drop was not accepted");
+  check(session.consumeDrop(null, ["/tmp/paper.pdf"]) === null, "duplicate native drop was processed twice");
+  check(session.enter(null, ["/tmp/diagram.png"]) && !render(true), "image over a note displayed generic import feedback");
+  check(session.enter(null, ["/tmp/diagram.png"]) && render(false), "image outside a note lost the normal import feedback");
+  result.textContent = "PASS: rendered selected-text drags from Markdown/PDF, internal tabs/Spaces/folders, supported and unsupported native paths, image-to-note targeting, cancellation, and duplicate-drop guard.";
+} catch (error) { result.textContent = `FAIL: ${error}`; }
+</script></body></html>

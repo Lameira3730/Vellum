@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { history, redo, undo } from "@codemirror/commands";
+import { history, indentLess, indentMore, redo, undo } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
 import { languages } from "@codemirror/language-data";
 import { Strikethrough, Table, TaskList } from "@lezer/markdown";
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import { findMathRanges, renderMathToHtml, type SourceRange } from "./data/markdownMath";
+import { isMarkdownRangeActive, shouldHideMarkdownSyntax } from "./data/markdownSyntaxVisibility";
+import { clipboardHtmlListsToMarkdown, normalizePastedMarkdownLists } from "./data/clipboardMarkdown";
 import { copyCodeToClipboard, supportedCodeLanguages, tokenizeCode } from "./data/codeHighlight";
 import "katex/dist/katex.min.css";
 import { tags } from "@lezer/highlight";
-import { Annotation, Compartment, EditorState, type Range, StateField } from "@codemirror/state";
+import { Annotation, Compartment, EditorState, Transaction, type Range, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, drawSelection, EditorView, keymap, WidgetType } from "@codemirror/view";
 import { invoke } from "./data/persistenceInvoke";
+import { isTauri } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { createPortal } from "react-dom";
 import { Check, MoreHorizontal, X, ZoomIn, ZoomOut } from "lucide-react";
@@ -467,10 +470,10 @@ function buildLivePreviewDecorations(state: EditorState, noteId?: string, ownerI
     if (["ATXHeading1", "ATXHeading2", "ATXHeading3", "ATXHeading4", "ATXHeading5", "ATXHeading6", "StrongEmphasis", "Emphasis", "Strikethrough", "InlineCode", "Blockquote", "BulletList", "OrderedList", "HorizontalRule", "Link", "Image"].includes(node.name) && !hiddenBlocks.some((block) => block.from <= node.from && block.to >= node.to)) ranges.push({ from: node.from, to: node.to, name: node.name });
   } });
   const decorations: Range<Decoration>[] = [];
-  const isActive = (range: SourceRange) => !reading && state.selection.ranges.some((selection) => selection.from <= range.to && selection.to >= range.from);
+  const listLineStarts = new Set<number>();
+  const isActive = (range: SourceRange) => isMarkdownRangeActive(range, state.selection.ranges, reading);
   for (const block of codeBlocks) {
-    const active = !reading && state.selection.ranges.some((selection) => selection.from <= block.to && selection.to >= block.from);
-    if (active) continue;
+    if (isActive(block)) continue;
     hiddenBlocks.push(block);
     const source = state.sliceDoc(block.from, block.to);
     const opening = source.split("\n", 1)[0] ?? "";
@@ -504,13 +507,24 @@ function buildLivePreviewDecorations(state: EditorState, noteId?: string, ownerI
     }
     if (range.name === "Image") {
       const match = imageReference.exec(state.sliceDoc(range.from, range.to));
-      if (match && noteId) decorations.push(Decoration.replace({ widget: imageWidget?.(match[2], match[3], match[1], match[4] ? Number(match[4]) : null, range.from) ?? new ImageWidget(ownerId ?? "", noteId, match[2], match[3], match[1], match[4] ? Number(match[4]) : null, range.from) }).range(range.from, range.to));
+      if (match && noteId && !isActive(range)) decorations.push(Decoration.replace({ widget: imageWidget?.(match[2], match[3], match[1], match[4] ? Number(match[4]) : null, range.from) ?? new ImageWidget(ownerId ?? "", noteId, match[2], match[3], match[1], match[4] ? Number(match[4]) : null, range.from) }).range(range.from, range.to));
       else decorations.push(Decoration.mark({ class: "cm-live-image-source" }).range(range.from, range.to));
     }
     if (range.name === "Blockquote") decorations.push(Decoration.mark({ class: "cm-live-blockquote" }).range(range.from, range.to));
-    if (range.name === "BulletList" || range.name === "OrderedList") decorations.push(Decoration.mark({ class: "cm-live-list" }).range(range.from, range.to));
     if (range.name === "HorizontalRule" && !isActive(range)) decorations.push(Decoration.replace({ widget: new HorizontalRuleWidget(), block: true }).range(range.from, range.to));
   }
+
+  syntaxTree(state).iterate({ enter: (node) => {
+    if (node.name !== "ListItem") return;
+    let position = node.from;
+    while (position <= node.to) {
+      const line = state.doc.lineAt(position);
+      listLineStarts.add(line.from);
+      if (line.to >= node.to || line.to === state.doc.length) break;
+      position = line.to + 1;
+    }
+  } });
+  for (const from of listLineStarts) decorations.push(Decoration.line({ class: "cm-live-list-line" }).range(from));
 
   for (const block of hiddenBlocks) if (block.name === "Table") decorations.push(Decoration.replace({ widget: new ReadingTableWidget(state.sliceDoc(block.from, block.to), catalog, spaceId, noteId, paneId, ownerId), block: true }).range(block.from, block.to));
 
@@ -538,15 +552,20 @@ function buildLivePreviewDecorations(state: EditorState, noteId?: string, ownerI
   syntaxTree(state).iterate({ enter: (node) => {
     if (hiddenBlocks.some((block) => block.from <= node.from && block.to >= node.to)) return;
     if (reading && node.name === "TaskMarker") { decorations.push(Decoration.replace({ widget: new ReadingTaskWidget(/[xX]/.test(state.sliceDoc(node.from, node.to))) }).range(node.from, node.to)); return; }
+    if (node.name === "ListMark") {
+      const active = isActive({ from: node.from, to: node.to });
+      const taskMarker = reading && /^\s*\[[ xX]\]/.test(state.sliceDoc(node.to, state.doc.lineAt(node.to).to));
+      if (!active && !taskMarker) decorations.push(Decoration.replace({ widget: new ListMarkerWidget(state.sliceDoc(node.from, node.to)) }).range(node.from, node.to));
+      return;
+    }
     const parent = node.name === "HeaderMark" ? parentFor(node.from, node.to, ["ATXHeading1", "ATXHeading2", "ATXHeading3", "ATXHeading4", "ATXHeading5", "ATXHeading6"])
       : node.name === "EmphasisMark" ? parentFor(node.from, node.to, ["StrongEmphasis", "Emphasis"])
       : node.name === "StrikethroughMark" ? parentFor(node.from, node.to, ["Strikethrough"])
       : node.name === "CodeMark" ? parentFor(node.from, node.to, ["InlineCode"])
       : node.name === "QuoteMark" ? parentFor(node.from, node.to, ["Blockquote"])
-      : node.name === "ListMark" ? parentFor(node.from, node.to, ["BulletList", "OrderedList"])
       : node.name === "LinkMark" ? parentFor(node.from, node.to, ["Link"])
       : undefined;
-    if (parent && !isActive(parent) && !(node.name === "LinkMark" && links.some((item) => item.from === parent.from && item.to === parent.to))) decorations.push(node.name === "ListMark" ? Decoration.replace({ widget: reading && /^\s*\[[ xX]\]/.test(state.sliceDoc(node.to, state.doc.lineAt(node.to).to)) ? undefined : new ListMarkerWidget(state.sliceDoc(node.from, node.to)) }).range(node.from, node.to) : Decoration.replace({}).range(node.from, node.to));
+    if (parent && shouldHideMarkdownSyntax(parent, state.selection.ranges, reading) && !(node.name === "LinkMark" && links.some((item) => item.from === parent.from && item.to === parent.to))) decorations.push(Decoration.replace({}).range(node.from, node.to));
   } });
 
   return Decoration.set(decorations.sort((a, b) => a.from - b.from || a.to - b.to));
@@ -559,15 +578,17 @@ function insertEditorBlock(editor: EditorView, kind: "equation" | "inline-equati
   editor.focus();
 }
 
-export default function NoteEditor({ noteId, spaceId, paneId, title, content, active = true, viewState, onViewStateChange, onChange, onRename, startTitleEdit, onTitleEditStarted }: { noteId?: string; spaceId?: string; paneId?: string; title: string; content: string; active?: boolean; viewState?: WorkspaceTabViewState; onViewStateChange?: (state: WorkspaceTabViewState) => void; onChange: (content: string) => void; onRename: (title: string) => Promise<void>; startTitleEdit: boolean; onTitleEditStarted: () => void }) {
+export default function NoteEditor({ noteId, spaceId, paneId, tabId, title, content, active = true, viewState, onViewStateChange, onChange, onRename, startTitleEdit, onTitleEditStarted }: { noteId?: string; spaceId?: string; paneId?: string; tabId?: string; title: string; content: string; active?: boolean; viewState?: WorkspaceTabViewState; onViewStateChange?: (state: WorkspaceTabViewState) => void; onChange: (content: string) => void; onRename: (title: string) => Promise<void>; startTitleEdit: boolean; onTitleEditStarted: () => void }) {
   const preferences = useEditorPreferences();
   const preferencesRef = useRef(preferences);
   preferencesRef.current = preferences;
-  const modeKey = `vellum.editor.mode.${paneId ?? `standalone.${noteId ?? "new"}`}`;
-  const [editorMode, setEditorMode] = useState<EditorMode>(() => {
-    const stored = sessionStorage.getItem(modeKey);
-    return stored === "source" || stored === "reading" || stored === "live" ? stored : preferences.defaultMode;
-  });
+  const legacyModeKey = `vellum.editor.mode.${paneId ?? `standalone.${noteId ?? "new"}`}`;
+  const modeKey = tabId ? `vellum.editor.mode.tab.${tabId}` : legacyModeKey;
+  const readStoredMode = () => {
+    const stored = sessionStorage.getItem(modeKey) ?? (tabId ? sessionStorage.getItem(legacyModeKey) : null);
+    return stored === "source" || stored === "reading" || stored === "live" ? stored : null;
+  };
+  const [editorMode, setEditorMode] = useState<EditorMode>(() => viewState?.editorMode ?? readStoredMode() ?? preferences.defaultMode);
   const editorModeRef = useRef(editorMode);
   editorModeRef.current = editorMode;
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
@@ -578,6 +599,8 @@ export default function NoteEditor({ noteId, spaceId, paneId, title, content, ac
   activeRef.current = active;
   const viewStateChangeRef = useRef(onViewStateChange);
   viewStateChangeRef.current = onViewStateChange;
+  const viewStateRef = useRef(viewState);
+  viewStateRef.current = viewState;
   const viewStateTimer = useRef<number | null>(null);
   const initialViewState = useRef(viewState);
   const titleInput = useRef<HTMLInputElement>(null);
@@ -649,6 +672,7 @@ export default function NoteEditor({ noteId, spaceId, paneId, title, content, ac
         scrollLeft: current.scrollDOM.scrollLeft,
         cursor: current.state.selection.main.head,
         selectionAnchor: current.state.selection.main.anchor,
+        editorMode: editorModeRef.current,
       });
     };
     if (viewStateTimer.current !== null) window.clearTimeout(viewStateTimer.current);
@@ -657,12 +681,7 @@ export default function NoteEditor({ noteId, spaceId, paneId, title, content, ac
   }, []);
 
   useEffect(() => {
-    if (active) {
-      const stored = sessionStorage.getItem(modeKey);
-      if (stored === "source" || stored === "reading" || stored === "live") setEditorMode(stored);
-      return;
-    }
-    captureViewState(true);
+    if (active) return;
     setPreview(null);
     setContextMenu(null);
     setMenuWiki(null);
@@ -672,7 +691,7 @@ export default function NoteEditor({ noteId, spaceId, paneId, title, content, ac
     setWikiHover(null);
     setHoverLink(null);
     setModeMenuOpen(false);
-  }, [active, captureViewState]);
+  }, [active]);
 
   useEffect(() => {
     const flush = () => { if (activeRef.current) captureViewState(true); };
@@ -693,8 +712,31 @@ export default function NoteEditor({ noteId, spaceId, paneId, title, content, ac
     sessionStorage.setItem(modeKey, next);
     editorModeRef.current = next;
     setEditorMode(next);
+    captureViewState(true);
     setModeMenuOpen(false);
   };
+
+  useEffect(() => {
+    if (!active) return;
+    let firstFrame = 0;
+    let secondFrame = 0;
+    firstFrame = requestAnimationFrame(() => {
+      secondFrame = requestAnimationFrame(() => {
+        const editor = view.current;
+        if (!editor) return;
+        if (view.current !== editor || !activeRef.current) return;
+        editor.requestMeasure({
+          read: () => viewStateRef.current,
+          write: (current) => {
+            if (view.current !== editor || !activeRef.current) return;
+            editor.scrollDOM.scrollTop = Math.max(0, current?.scrollTop ?? 0);
+            editor.scrollDOM.scrollLeft = Math.max(0, current?.scrollLeft ?? 0);
+          },
+        });
+      });
+    });
+    return () => { cancelAnimationFrame(firstFrame); cancelAnimationFrame(secondFrame); };
+  }, [active]);
 
   useEffect(() => {
     if (!menuWiki && !imageEdit) return;
@@ -782,7 +824,7 @@ export default function NoteEditor({ noteId, spaceId, paneId, title, content, ac
     editor.dispatch({
       changes: { from: 0, to: editor.state.doc.length, insert: nextContent },
       selection: { anchor: Math.min(anchor, end), head: Math.min(head, end) },
-      annotations: externalDocumentSync.of(true),
+      annotations: [externalDocumentSync.of(true), Transaction.addToHistory.of(false)],
     });
   }, []);
   syncExternalContentRef.current = syncExternalContent;
@@ -846,8 +888,10 @@ export default function NoteEditor({ noteId, spaceId, paneId, title, content, ac
   }, [noteId, title, startTitleEdit, onTitleEditStarted]);
 
   useEffect(() => {
-    if (!sessionStorage.getItem(modeKey)) setEditorMode(preferences.defaultMode);
-  }, [modeKey, preferences.defaultMode]);
+    const next = viewState?.editorMode ?? readStoredMode() ?? preferences.defaultMode;
+    editorModeRef.current = next;
+    setEditorMode(next);
+  }, [modeKey, preferences.defaultMode, viewState?.editorMode]);
 
   useEffect(() => {
     const editor = view.current;
@@ -1180,6 +1224,8 @@ export default function NoteEditor({ noteId, spaceId, paneId, title, content, ac
         selectionMode.current.of([]),
         EditorView.lineWrapping,
         keymap.of([
+          { key: "Tab", run: indentMore },
+          { key: "Shift-Tab", run: indentLess },
           { key: "Mod-b", run: (editor) => { applyInlineFormat(editor, "bold"); return true; } },
           { key: "Mod-i", run: (editor) => { applyInlineFormat(editor, "italic"); return true; } },
           { key: "ArrowDown", run: () => { if (!wikiQueryRef.current || !suggestionRef.current.length) return false; setWikiIndex((value) => { wikiIndexRef.current = Math.min(value + 1, suggestionRef.current.length - 1); return wikiIndexRef.current; }); return true; } },
@@ -1234,7 +1280,28 @@ export default function NoteEditor({ noteId, spaceId, paneId, title, content, ac
             if (editor.state.readOnly) { event.preventDefault(); return true; }
             const file = [...(event.clipboardData?.files ?? [])].find((item) => item.type.startsWith("image/"));
             if (file && noteId) { event.preventDefault(); void insertImage(file, editor); return true; }
+            const html = event.clipboardData?.getData("text/html") ?? "";
+            const richList = html ? clipboardHtmlListsToMarkdown(html) : null;
+            if (richList) {
+              event.preventDefault();
+              const selection = editor.state.selection.main;
+              const before = selection.from ? editor.state.sliceDoc(selection.from - 1, selection.from) : "";
+              const after = selection.to < editor.state.doc.length ? editor.state.sliceDoc(selection.to, selection.to + 1) : "";
+              const insert = `${before && before !== "\n" ? "\n" : ""}${richList}${after && after !== "\n" ? "\n" : ""}`;
+              editor.dispatch({ changes: { from: selection.from, to: selection.to, insert }, selection: { anchor: selection.from + insert.length } });
+              return true;
+            }
             const pasted = event.clipboardData?.getData("text/plain").trim() ?? "";
+            const normalizedList = normalizePastedMarkdownLists(pasted);
+            if (normalizedList !== pasted) {
+              event.preventDefault();
+              const selection = editor.state.selection.main;
+              const before = selection.from ? editor.state.sliceDoc(selection.from - 1, selection.from) : "";
+              const after = selection.to < editor.state.doc.length ? editor.state.sliceDoc(selection.to, selection.to + 1) : "";
+              const insert = `${before && before !== "\n" ? "\n" : ""}${normalizedList}${after && after !== "\n" ? "\n" : ""}`;
+              editor.dispatch({ changes: { from: selection.from, to: selection.to, insert }, selection: { anchor: selection.from + insert.length } });
+              return true;
+            }
             const url = safeHttpUrl(pasted);
             if (!url) return false;
             const selection = editor.state.selection.main;
@@ -1289,6 +1356,9 @@ export default function NoteEditor({ noteId, spaceId, paneId, title, content, ac
             const file = [...(event.dataTransfer?.files ?? [])].find((item) => item.type.startsWith("image/"));
             if (!file || !noteId) return false;
             event.preventDefault();
+            // Tauri's native path event owns desktop file drops. Handling the
+            // HTML DataTransfer here as well can insert the same image twice.
+            if (isTauri()) return true;
             const position = editor.posAtCoords({ x: event.clientX, y: event.clientY });
             void insertImage(file, editor, position ?? undefined);
             return true;
@@ -1341,13 +1411,16 @@ export default function NoteEditor({ noteId, spaceId, paneId, title, content, ac
     const onScroll = () => { if (activeRef.current) captureViewState(); };
     editor.scrollDOM.addEventListener("scroll", onScroll, { passive: true });
     view.current = editor;
-    const frame = requestAnimationFrame(() => { if (view.current === editor) { editor.scrollDOM.scrollTop = saved?.scrollTop ?? 0; editor.scrollDOM.scrollLeft = saved?.scrollLeft ?? 0; } });
-    return () => { cancelAnimationFrame(frame); if (viewStateTimer.current !== null) window.clearTimeout(viewStateTimer.current); editor.scrollDOM.removeEventListener("scroll", onScroll); parent.removeEventListener("pointerdown", captureSecondaryPointer, true); parent.removeEventListener("mousedown", captureSecondaryPointer, true); contextPointer.current = null; editor.destroy(); view.current = null; };
+    return () => { captureViewState(true); if (viewStateTimer.current !== null) window.clearTimeout(viewStateTimer.current); editor.scrollDOM.removeEventListener("scroll", onScroll); parent.removeEventListener("pointerdown", captureSecondaryPointer, true); parent.removeEventListener("mousedown", captureSecondaryPointer, true); contextPointer.current = null; editor.destroy(); view.current = null; };
   }, []);
 
   useEffect(() => {
     syncExternalContent(content);
   }, [content, syncExternalContent]);
+
+  useEffect(() => {
+    captureViewState(true);
+  }, [captureViewState, editorMode]);
 
   useEffect(() => {
     const update = (event: KeyboardEvent) => view.current?.dom.classList.toggle("cm-mod-open-links", currentPlatform() === "macos" ? event.metaKey : event.ctrlKey);

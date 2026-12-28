@@ -37,3 +37,9 @@ test("resource menu labels share an icon column and deletion stays last and unbo
   assert.doesNotMatch(css.match(/\.resource-actions-menu > button\.is-destructive\s*\{([^}]*)\}/)?.[1] ?? "", /font-weight/);
   assert.ok(resourceMenu.indexOf("className=\"is-destructive\"") > resourceMenu.indexOf("className=\"resource-tag-picker\""));
 });
+
+test("workspace note tabs constrain the pane so CodeMirror owns vertical scrolling", () => {
+  assert.match(css, /\.pane-content:has\(> \.pane-note-tab-content:not\(\[hidden\]\)\)\s*\{[^}]*overflow:\s*hidden/s);
+  assert.match(css, /\.pane-note-tab-content\s*\{[^}]*min-height:\s*0[^}]*height:\s*100%[^}]*overflow:\s*hidden/s);
+  assert.match(css, /\.pane-note-tab-content > \.note-editor\s*\{[^}]*min-height:\s*0[^}]*height:\s*100%/s);
+});

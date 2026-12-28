@@ -22,12 +22,12 @@ export type PdfReadingState = {
   scrollTop?: number;
   scrollLeft?: number;
   zoom?: number;
-  zoomMode?: "fit-width" | "manual";
+  zoomMode?: "fit-page" | "fit-width" | "manual";
 };
 
-type PdfViewerProps = { documentId: string; title: string; active?: boolean; readingState?: PdfReadingState; onReadingStateChange?: (state: PdfReadingState) => void };
+type PdfViewerProps = { documentId: string; title: string; tabId?: string; active?: boolean; readingState?: PdfReadingState; onReadingStateChange?: (state: PdfReadingState) => void };
 
-export default function PdfViewer({ documentId, title, active = true, readingState, onReadingStateChange }: PdfViewerProps) {
+export default function PdfViewer({ documentId, title, tabId, active = true, readingState, onReadingStateChange }: PdfViewerProps) {
   const viewer = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const pdf = useRef<PDFDocumentProxy | null>(null);
@@ -38,6 +38,7 @@ export default function PdfViewer({ documentId, title, active = true, readingSta
   const renderTokens = useRef(new Map<number, number>());
   const pageElements = useRef(new Map<number, HTMLDivElement>());
   const pageSizes = useRef<Record<number, PageSize>>({});
+  const viewportResizePending = useRef(false);
   const renderGeneration = useRef(0);
   const zoomGesture = useRef<ZoomGesture | null>(null);
   const zoomSettleTimer = useRef<number | null>(null);
@@ -48,7 +49,7 @@ export default function PdfViewer({ documentId, title, active = true, readingSta
   const pendingPageNavigation = useRef<number | null>(null);
   const currentPageRef = useRef(1);
   const zoomRef = useRef(1);
-  const fitToWidthRef = useRef(true);
+  const zoomModeRef = useRef<PdfReadingState["zoomMode"]>(readingState?.zoomMode ?? "fit-width");
   const onReadingStateChangeRef = useRef(onReadingStateChange);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [error, setError] = useState("");
@@ -58,9 +59,12 @@ export default function PdfViewer({ documentId, title, active = true, readingSta
   const [pageInput, setPageInput] = useState("1");
   const [metrics, setMetrics] = useState<Record<number, PageSize>>({});
   const [availableWidth, setAvailableWidth] = useState(0);
+  const [availableHeight, setAvailableHeight] = useState(0);
   const [viewportReady, setViewportReady] = useState(false);
-  const [fitToWidth, setFitToWidth] = useState(true);
-  const [zoom, setZoom] = useState(1);
+  const [zoomMode, setZoomMode] = useState<PdfReadingState["zoomMode"]>(readingState?.zoomMode ?? "fit-width");
+  const fitToWidth = zoomMode === "fit-width";
+  const [zoom, setZoom] = useState(readingState?.zoom ?? 1);
+  const [metricsDocumentKey, setMetricsDocumentKey] = useState<string | null>(null);
   const [gestureZoom, setGestureZoom] = useState<number | null>(null);
   const [annotations, setAnnotations] = useState<PdfAnnotation[]>([]);
   const [selectionMenu, setSelectionMenu] = useState<TextSelection | null>(null);
@@ -72,7 +76,7 @@ export default function PdfViewer({ documentId, title, active = true, readingSta
 
   useEffect(() => { currentPageRef.current = currentPage; }, [currentPage]);
   useEffect(() => { zoomRef.current = zoom; }, [zoom]);
-  useEffect(() => { fitToWidthRef.current = fitToWidth; }, [fitToWidth]);
+  useEffect(() => { zoomModeRef.current = zoomMode; }, [zoomMode]);
   useEffect(() => { onReadingStateChangeRef.current = onReadingStateChange; }, [onReadingStateChange]);
 
   useEffect(() => {
@@ -101,10 +105,10 @@ export default function PdfViewer({ documentId, title, active = true, readingSta
   }, [selectionMenu]);
 
   const emitReadingState = (immediate = false) => {
-    if (!onReadingStateChangeRef.current || !active || status !== "ready" || restoredDocumentId.current !== documentId) return;
+    if (!onReadingStateChangeRef.current || !active || status !== "ready" || restoredDocumentId.current !== layoutKey) return;
     const element = scroller.current;
     if (!element) return;
-    pendingReadingState.current = { pdfPage: currentPageRef.current, scrollTop: element.scrollTop, scrollLeft: element.scrollLeft, zoom: zoomRef.current, zoomMode: fitToWidthRef.current ? "fit-width" : "manual" };
+    pendingReadingState.current = { pdfPage: currentPageRef.current, scrollTop: element.scrollTop, scrollLeft: element.scrollLeft, zoom: zoomRef.current, zoomMode: zoomModeRef.current ?? "fit-width" };
     const flush = () => {
       readingStateTimer.current = null;
       const next = pendingReadingState.current;
@@ -147,6 +151,10 @@ export default function PdfViewer({ documentId, title, active = true, readingSta
     const element = scroller.current;
     if (!element) return;
     const updateViewport = () => {
+      if (document.body.classList.contains("is-resizing-layout")) {
+        viewportResizePending.current = true;
+        return;
+      }
       const width = element.clientWidth;
       const height = element.clientHeight;
       if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
@@ -154,17 +162,27 @@ export default function PdfViewer({ documentId, title, active = true, readingSta
         return;
       }
       setAvailableWidth((current) => current === width ? current : width);
+      setAvailableHeight((current) => current === height ? current : height);
       setViewportReady(true);
+    };
+    const finishResize = () => {
+      if (!viewportResizePending.current) return;
+      viewportResizePending.current = false;
+      updateViewport();
     };
     updateViewport();
     const frame = window.requestAnimationFrame(updateViewport);
     const observer = new ResizeObserver(updateViewport);
     observer.observe(element);
+    window.addEventListener("vellum:layout-resize-end", finishResize);
     return () => {
       window.cancelAnimationFrame(frame);
       observer.disconnect();
+      window.removeEventListener("vellum:layout-resize-end", finishResize);
     };
   }, [active]);
+
+  const layoutKey = `${tabId ?? "standalone"}:${documentId}`;
 
   useEffect(() => {
     let active = true;
@@ -172,13 +190,14 @@ export default function PdfViewer({ documentId, title, active = true, readingSta
     pageSizes.current = {};
     setMetrics({});
     setStatus("loading");
+    setMetricsDocumentKey(null);
     setError("");
     setPageError("");
     setPageCount(0);
     const savedPage = Math.max(1, Math.round(readingState?.pdfPage ?? 1));
     setCurrentPage(savedPage);
     setPageInput(String(savedPage));
-    setFitToWidth(readingState?.zoomMode !== "manual");
+    setZoomMode(readingState?.zoomMode ?? "fit-width");
     setZoom(readingState?.zoom ?? 1);
     restoredDocumentId.current = null;
     pendingPageNavigation.current = null;
@@ -218,7 +237,41 @@ export default function PdfViewer({ documentId, title, active = true, readingSta
   }, [documentId]);
 
   useEffect(() => {
-    if (!active || status !== "ready" || !pageCount || !availableWidth || restoredDocumentId.current === documentId) return;
+    const document = pdf.current;
+    if (status !== "ready" || !document || !pageCount) return;
+    let cancelled = false;
+    let nextPage = 1;
+    const sizes: Record<number, PageSize> = {};
+    const readPageSizes = async () => {
+      const readNext = async () => {
+        while (!cancelled) {
+          const pageNumber = nextPage++;
+          if (pageNumber > pageCount) return;
+          const page = await document.getPage(pageNumber);
+          if (cancelled) { page.cleanup(); return; }
+          const size = page.getViewport({ scale: 1 });
+          sizes[pageNumber] = { width: size.width, height: size.height };
+          page.cleanup();
+        }
+      };
+      try {
+        await Promise.all(Array.from({ length: Math.min(8, pageCount) }, () => readNext()));
+        if (cancelled) return;
+        pageSizes.current = sizes;
+        setMetrics(sizes);
+        setMetricsDocumentKey(layoutKey);
+      } catch (reason) {
+        if (cancelled) return;
+        setPageError(reason instanceof Error ? reason.message : "PDF page dimensions could not be loaded.");
+        setMetricsDocumentKey(layoutKey);
+      }
+    };
+    void readPageSizes();
+    return () => { cancelled = true; };
+  }, [documentId, layoutKey, pageCount, status]);
+
+  useEffect(() => {
+    if (!active || status !== "ready" || !pageCount || !availableWidth || metricsDocumentKey !== layoutKey || restoredDocumentId.current === layoutKey) return;
     const page = Math.max(1, Math.min(pageCount, Math.round(readingState?.pdfPage ?? 1)));
     const scrollTop = Math.max(0, readingState?.scrollTop ?? 0);
     const scrollLeft = Math.max(0, readingState?.scrollLeft ?? 0);
@@ -232,7 +285,7 @@ export default function PdfViewer({ documentId, title, active = true, readingSta
         target.scrollTop = scrollTop;
         setCurrentPage(page);
         setPageInput(String(page));
-        restoredDocumentId.current = documentId;
+        restoredDocumentId.current = layoutKey;
         if (pendingPageNavigation.current) {
           const requested = Math.max(1, Math.min(pageCount, Math.round(pendingPageNavigation.current)));
           pendingPageNavigation.current = null;
@@ -242,7 +295,7 @@ export default function PdfViewer({ documentId, title, active = true, readingSta
       });
     });
     return () => { window.cancelAnimationFrame(firstFrame); window.cancelAnimationFrame(secondFrame); };
-  }, [active, availableWidth, documentId, pageCount, readingState?.pdfPage, readingState?.scrollLeft, readingState?.scrollTop, status]);
+  }, [active, availableWidth, documentId, layoutKey, metricsDocumentKey, pageCount, readingState?.pdfPage, readingState?.scrollLeft, readingState?.scrollTop, status]);
 
   useEffect(() => {
     const element = scroller.current;
@@ -274,12 +327,12 @@ export default function PdfViewer({ documentId, title, active = true, readingSta
 
   useEffect(() => {
     const root = scroller.current;
-    if (!active || status !== "ready" || !pageCount || !root || !viewportReady || !availableWidth) return;
+    if (!active || status !== "ready" || !pageCount || !root || !viewportReady || !availableWidth || metricsDocumentKey !== layoutKey) return;
     const generation = ++renderGeneration.current;
     let isEffectActive = true;
     const visiblePages = new Map<number, number>();
     const outputScale = Math.min(window.devicePixelRatio || 1, 2);
-    const renderSpec = `${fitToWidth ? `fit:${availableWidth}` : `zoom:${zoom}`}:${outputScale}`;
+    const renderSpec = `${zoomMode === "manual" ? `zoom:${zoom}` : `${zoomMode}:${availableWidth}:${availableHeight}`}:${outputScale}`;
 
     const renderText = async (pageNumber: number, page: PDFPageProxy, viewport: ReturnType<PDFPageProxy["getViewport"]>, renderKey: string) => {
       const container = pageElements.current.get(pageNumber)?.querySelector<HTMLElement>(".pdf-text-layer");
@@ -314,7 +367,7 @@ export default function PdfViewer({ documentId, title, active = true, readingSta
           pageSizes.current = { ...pageSizes.current, [pageNumber]: pageSize };
           setMetrics(pageSizes.current);
         }
-        const scale = fitToWidth ? Math.max(0.1, (Math.max(availableWidth, 1) - 24) / pageSize.width) : zoom;
+        const scale = pageScale(pageNumber);
         const viewport = page.getViewport({ scale });
         if (!isEffectActive || renderTokens.current.get(pageNumber) !== generation) return;
         const renderKey = `${Math.round(viewport.width * 100)}:${Math.round(viewport.height * 100)}:${outputScale}`;
@@ -381,14 +434,17 @@ export default function PdfViewer({ documentId, title, active = true, readingSta
         renderTasks.current.delete(pageNumber);
       }
     };
-  }, [active, availableWidth, fitToWidth, pageCount, status, viewportReady, zoom]);
+  }, [active, availableHeight, availableWidth, fitToWidth, layoutKey, metricsDocumentKey, pageCount, status, viewportReady, zoom, zoomMode]);
 
   useEffect(() => { setPageInput(String(currentPage)); }, [currentPage]);
-  useEffect(() => { emitReadingState(); }, [currentPage, fitToWidth, zoom]);
+  useEffect(() => { emitReadingState(); }, [currentPage, zoomMode, zoom]);
 
   const pageScale = (pageNumber: number) => {
     const size = metrics[pageNumber] ?? fallbackPageSize;
-    return fitToWidth ? Math.max(0.1, (Math.max(availableWidth, 1) - 24) / size.width) : zoom;
+    if (zoomMode === "manual") return zoom;
+    const widthScale = (Math.max(availableWidth, 1) - 24) / size.width;
+    if (zoomMode === "fit-page") return Math.max(0.1, Math.min(widthScale, (Math.max(availableHeight, 1) - 24) / size.height));
+    return Math.max(0.1, widthScale);
   };
   const pageStyle = (pageNumber: number) => {
     const size = metrics[pageNumber] ?? fallbackPageSize;
@@ -403,15 +459,15 @@ export default function PdfViewer({ documentId, title, active = true, readingSta
   };
   useEffect(() => {
     const navigate = (event: Event) => {
-      const detail = (event as CustomEvent<{ documentId: string; page: number }>).detail;
-      if (detail?.documentId !== documentId) return;
+      const detail = (event as CustomEvent<{ documentId: string; page: number; tabId?: string }>).detail;
+      if (detail?.documentId !== documentId || (detail.tabId && detail.tabId !== tabId)) return;
       pendingPageNavigation.current = detail.page;
-      if (active && status === "ready" && pageCount && restoredDocumentId.current === documentId) { goToPage(detail.page); pendingPageNavigation.current = null; }
+      if (active && status === "ready" && pageCount && restoredDocumentId.current === layoutKey) { goToPage(detail.page); pendingPageNavigation.current = null; }
     };
     window.addEventListener("vellum:pdf-go-to-page", navigate);
-    if (active && status === "ready" && pageCount && restoredDocumentId.current === documentId && pendingPageNavigation.current) { goToPage(pendingPageNavigation.current); pendingPageNavigation.current = null; }
+    if (active && status === "ready" && pageCount && restoredDocumentId.current === layoutKey && pendingPageNavigation.current) { goToPage(pendingPageNavigation.current); pendingPageNavigation.current = null; }
     return () => window.removeEventListener("vellum:pdf-go-to-page", navigate);
-  }, [active, documentId, pageCount, status]);
+  }, [active, documentId, layoutKey, pageCount, status]);
   const annotationsByPage = useMemo(() => {
     const map = new Map<number, PdfAnnotation[]>();
     for (const annotation of annotations) map.set(annotation.pageNumber, [...(map.get(annotation.pageNumber) ?? []), annotation]);
@@ -478,7 +534,7 @@ export default function PdfViewer({ documentId, title, active = true, readingSta
         target.scrollTop = Math.max(0, (scrollTop + anchorY) * ratio - anchorY);
       }));
     }
-    setFitToWidth(false);
+    setZoomMode("manual");
     setZoom(nextZoom);
   };
 
@@ -496,7 +552,7 @@ export default function PdfViewer({ documentId, title, active = true, readingSta
       if (!gesture) return;
       zoomGesture.current = null;
       setGestureZoom(null);
-      setFitToWidth(false);
+      setZoomMode("manual");
       setZoom(gesture.currentZoom);
       const ratio = gesture.currentZoom / gesture.baseZoom;
       window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
@@ -513,7 +569,7 @@ export default function PdfViewer({ documentId, title, active = true, readingSta
     const beginGesture = (clientX: number, clientY: number) => {
       if (zoomGesture.current) return zoomGesture.current;
       const bounds = scrollElement.getBoundingClientRect();
-      const baseZoom = fitToWidth ? pageScale(currentPage) : zoom;
+      const baseZoom = zoomMode === "manual" ? zoom : pageScale(currentPage);
       const gesture = {
         baseZoom,
         currentZoom: baseZoom,
@@ -567,7 +623,7 @@ export default function PdfViewer({ documentId, title, active = true, readingSta
       element.removeEventListener("gesturechange", onGestureChange);
       element.removeEventListener("gestureend", onGestureEnd);
     };
-  }, [active, availableWidth, currentPage, fitToWidth, metrics, status, zoom]);
+  }, [active, availableHeight, availableWidth, currentPage, metrics, status, zoom, zoomMode]);
 
   const gestureScale = gestureZoom === null || !zoomGesture.current ? 1 : gestureZoom / zoomGesture.current.baseZoom;
   const gestureOrigin = zoomGesture.current ? `${zoomGesture.current.clientX + zoomGesture.current.scrollLeft}px ${zoomGesture.current.clientY + zoomGesture.current.scrollTop}px` : undefined;
@@ -603,10 +659,11 @@ export default function PdfViewer({ documentId, title, active = true, readingSta
         <button type="button" className="pdf-toolbar-button" onClick={() => goToPage(currentPage + 1)} disabled={currentPage >= pageCount} aria-label="Next page"><ChevronRight size={15} /></button>
       </div>
       <div className="pdf-toolbar-group pdf-zoom-controls">
-        <button type="button" className="pdf-toolbar-button" onClick={() => changeZoom(-zoomStep)} disabled={!fitToWidth && zoom <= minimumZoom} aria-label="Zoom out"><Minus size={15} /></button>
+        <button type="button" className="pdf-toolbar-button" onClick={() => changeZoom(-zoomStep)} disabled={zoomMode === "manual" && zoom <= minimumZoom} aria-label="Zoom out"><Minus size={15} /></button>
         <span className="pdf-zoom-value" aria-live="polite">{Math.round((gestureZoom ?? pageScale(currentPage)) * 100)}%</span>
-        <button type="button" className="pdf-toolbar-button" onClick={() => changeZoom(zoomStep)} disabled={!fitToWidth && zoom >= maximumZoom} aria-label="Zoom in"><Plus size={15} /></button>
-        <button type="button" className={`pdf-fit-button ${fitToWidth ? "is-active" : ""}`} onClick={() => setFitToWidth(true)} aria-pressed={fitToWidth}><Maximize size={14} /><span>Fit</span></button>
+        <button type="button" className="pdf-toolbar-button" onClick={() => changeZoom(zoomStep)} disabled={zoomMode === "manual" && zoom >= maximumZoom} aria-label="Zoom in"><Plus size={15} /></button>
+        <button type="button" className={`pdf-fit-button ${zoomMode === "fit-page" ? "is-active" : ""}`} onClick={() => setZoomMode("fit-page")} aria-pressed={zoomMode === "fit-page"}><Maximize size={14} /><span>Fit page</span></button>
+        <button type="button" className={`pdf-fit-button ${zoomMode === "fit-width" ? "is-active" : ""}`} onClick={() => setZoomMode("fit-width")} aria-pressed={zoomMode === "fit-width"}><Maximize size={14} /><span>Fit width</span></button>
         <button type="button" className={`pdf-fit-button ${annotationsOpen ? "is-active" : ""}`} onClick={() => setAnnotationsOpen((open) => !open)} aria-label="Annotations" aria-expanded={annotationsOpen} title="Annotations"><List size={15} /><span>{annotations.length || ""}</span></button>
       </div>
     </div>}

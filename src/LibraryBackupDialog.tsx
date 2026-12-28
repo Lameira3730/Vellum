@@ -5,6 +5,7 @@ import { libraryBackup, LibraryBackupError, type LibraryBackupProgress } from ".
 import { backupDialogReducer, backupStageLabel, initialBackupDialogState, suggestedBackupFilename } from "./data/backupDialogState";
 import { spaceExportRepository } from "./data/spaceExport";
 import type { Platform } from "./platform";
+import { OverlayPortal } from "./OverlayPortal";
 
 export default function LibraryBackupDialog({ platform, close }: { platform: Platform; close: () => void }) {
   const [state, dispatch] = useReducer(backupDialogReducer, initialBackupDialogState);
@@ -100,7 +101,7 @@ export default function LibraryBackupDialog({ platform, close }: { platform: Pla
     : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   const title = state.status === "complete" ? "Backup complete" : "Create library backup";
 
-  return <div className="modal-backdrop space-portability-backdrop backup-dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !running.current) void abandon(); }}>
+  return <OverlayPortal className="modal-backdrop space-portability-backdrop backup-dialog-backdrop" dismiss={() => { if (!running.current) void abandon(); }} dismissOnBackdrop>
     <section className="dialog space-export-dialog library-backup-dialog" role="dialog" aria-modal="true" aria-labelledby="library-backup-title" onMouseDown={(event) => event.stopPropagation()}>
       <header><h2 id="library-backup-title">{title}</h2><button className="icon-button" disabled={busy} onClick={() => void abandon()} aria-label="Close backup dialog"><X size={16} /></button></header>
       {state.status === "complete" && state.result ? <>
@@ -127,5 +128,5 @@ export default function LibraryBackupDialog({ platform, close }: { platform: Pla
         </div>
       </>}
     </section>
-  </div>;
+  </OverlayPortal>;
 }

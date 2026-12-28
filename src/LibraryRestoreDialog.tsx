@@ -3,6 +3,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { invoke } from "./data/persistenceInvoke.ts";
 import { snapshotPreparation } from "./data/snapshotPreparation";
 import type { Platform } from "./platform";
+import { OverlayPortal } from "./OverlayPortal";
 
 type ValidationReport = {
   inspection: {
@@ -87,7 +88,7 @@ export default function LibraryRestoreDialog({ platform, close }: { platform: Pl
   };
 
   const counts = report?.inspection.resourceCounts;
-  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) close(); }}>
+  return <OverlayPortal className="modal-backdrop" dismiss={() => { if (!busy) close(); }} dismissOnBackdrop>
     <section className="dialog library-restore-dialog" role="dialog" aria-modal="true" aria-labelledby="restore-backup-title">
       <header><h2 id="restore-backup-title">Restore library backup</h2><button className="icon-button" disabled={busy} onClick={close} aria-label="Close">×</button></header>
       {platform !== "macos" && <p className="appearance-note">Restore is currently supported on macOS only. Windows restore remains disabled until its protected staging and directory replacement checks are implemented.</p>}
@@ -106,5 +107,5 @@ export default function LibraryRestoreDialog({ platform, close }: { platform: Pl
       {error && <p className="appearance-note" role="alert">Restore failed: {error}</p>}
       <div className="dialog-actions"><button className="button quiet" disabled={busy} onClick={close}>Cancel</button><button className="button" disabled={!report || !replaceConfirmed || busy || platform !== "macos"} onClick={() => void restore()}>{busy && report ? "Restoring…" : "Restore and restart"}</button></div>
     </section>
-  </div>;
+  </OverlayPortal>;
 }

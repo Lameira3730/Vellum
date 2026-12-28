@@ -1,7 +1,7 @@
 import { getAllWebviewWindows } from "@tauri-apps/api/webviewWindow";
 import { snapshotPreparation } from "./data/snapshotPreparation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { OverlayPortal } from "./OverlayPortal";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
@@ -13,6 +13,7 @@ import type { Note } from "./data/notes";
 import { notesRepository, pendingNotes } from "./data/notes";
 import { documentsRepository, type ManagedDocument } from "./data/documents";
 import { classifyImportPaths } from "./data/importTypes";
+import { beginResizeInteraction } from "./resizeInteraction";
 import NoteEditor from "./NoteEditor";
 import EditorSettings from "./EditorSettings";
 import { currentPlatform, type Platform } from "./platform";
@@ -46,7 +47,7 @@ import "./App.css";
 import SpaceExportDialog from "./SpaceExportDialog";
 import SpaceImportDialog from "./SpaceImportDialog";
 import { createSpaceFolder, dropSidebarItem, EMPTY_SPACE_FOLDER_STATE, normalizeSpaceFolderState, removeSpaceFolder, type SpaceFolder, type SpaceFolderState } from "./data/spaceFolders";
-import { INTERNAL_DRAG_TYPES, shouldHandleExternalFileDrag, type InternalDragKind, type InternalSidebarDrag } from "./data/dragProtocol";
+import { containsImageFilePath, INTERNAL_DRAG_TYPES, NativeExternalDragSession, shouldShowExternalDropFeedback, type InternalDragKind, type InternalSidebarDrag } from "./data/dragProtocol";
 import LibraryBackupDialog from "./LibraryBackupDialog";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { remindersRepository, readNotificationPreferences, notificationPreferencesKey, showDesktopNotification } from "./data/reminders";
@@ -114,6 +115,12 @@ export default function App() {
   const [appearanceReady, setAppearanceReady] = useState(false); const [appearanceMessage, setAppearanceMessage] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem("vellum.sidebar.open") !== "false"); const [sidebarWidth, setSidebarWidth] = useState(() => Number(localStorage.getItem("vellum.sidebar.width")) || 220);
   const sidebarPreferenceReady = useRef(false); const sidebarPreferenceStored = useRef(false);
+  const sidebarResizeCleanup = useRef<(() => void) | null>(null);
+  const appShellRef = useRef<HTMLDivElement | null>(null);
+  const sidebarResizerRef = useRef<HTMLDivElement | null>(null);
+  const sidebarResizeFrame = useRef<number | null>(null);
+  const sidebarPendingWidth = useRef(sidebarWidth);
+  useEffect(() => () => sidebarResizeCleanup.current?.(), []);
   const [spaces, setSpaces] = useState<Space[]>([]); const [activeSpaceId, setActiveSpaceId] = useState<string | null>(null); const [loading, setLoading] = useState(true); const [error, setError] = useState<string | null>(null);
   const [spaceFolderError, setSpaceFolderError] = useState<string | null>(null); const [createSpaceError, setCreateSpaceError] = useState<string | null>(null);
   const [spaceFolderState, setSpaceFolderState] = useState<SpaceFolderState>(EMPTY_SPACE_FOLDER_STATE); const spaceFolderStateRef = useRef(spaceFolderState); const [folderStateReady, setFolderStateReady] = useState(false); const [folderTarget, setFolderTarget] = useState<string | null>(null); const [importFolderTarget, setImportFolderTarget] = useState<string | null>(null);
@@ -532,7 +539,34 @@ export default function App() {
     window.addEventListener("vellum:open-pdf-reference", follow);
     return () => window.removeEventListener("vellum:open-pdf-reference", follow);
   }, [spaces]);
-  const resize = (event: React.PointerEvent) => { event.currentTarget.setPointerCapture(event.pointerId); sidebarPreferenceStored.current = true; const x = event.clientX; const width = sidebarWidth; const move = (next: PointerEvent) => setSidebarWidth(Math.max(176, Math.min(320, width + next.clientX - x))); const stop = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", stop); }; window.addEventListener("pointermove", move); window.addEventListener("pointerup", stop); };
+  const resize = (event: React.PointerEvent<HTMLDivElement>) => {
+    sidebarPreferenceStored.current = true;
+    const startX = event.clientX;
+    const startWidth = sidebarWidth;
+    sidebarPendingWidth.current = startWidth;
+    sidebarResizeCleanup.current?.();
+    sidebarResizeCleanup.current = beginResizeInteraction(event, {
+      bodyClasses: ["is-resizing-sidebar"],
+      onMove: (pointer) => {
+        sidebarPendingWidth.current = Math.max(176, Math.min(320, startWidth + pointer.clientX - startX));
+        if (sidebarResizeFrame.current !== null) return;
+        sidebarResizeFrame.current = window.requestAnimationFrame(() => {
+          sidebarResizeFrame.current = null;
+          appShellRef.current?.style.setProperty("--sidebar-width", sidebarOpen ? `${sidebarPendingWidth.current}px` : "0px");
+          sidebarResizerRef.current?.setAttribute("aria-valuenow", String(Math.round(sidebarPendingWidth.current)));
+        });
+      },
+      onFinish: (committed) => {
+        if (sidebarResizeFrame.current !== null) window.cancelAnimationFrame(sidebarResizeFrame.current);
+        sidebarResizeFrame.current = null;
+        const finalWidth = committed ? sidebarPendingWidth.current : startWidth;
+        sidebarPendingWidth.current = finalWidth;
+        appShellRef.current?.style.setProperty("--sidebar-width", sidebarOpen ? `${finalWidth}px` : "0px");
+        sidebarResizerRef.current?.setAttribute("aria-valuenow", String(Math.round(finalWidth)));
+        if (committed) setSidebarWidth(finalWidth);
+      },
+    });
+  };
   const openSearchResult = async (item: SearchItem, newTab: boolean) => {
     if (newTab && view.kind === "workspace" && activeSpaceId === item.spaceId && (item.kind === "note" || item.kind === "document")) {
       const detail = { item, handled: false };
@@ -756,9 +790,9 @@ export default function App() {
   };
   const renderGlobal = (globalView: GlobalView) => (<Global view={globalView} spaces={spaces} loading={loading} create={() => setCreateOpen(true)} select={(id) => void selectSpace(id)} theme={theme} setTheme={setTheme} material={material} setMaterial={(value) => { setMaterial(value); setMaterialOverride(true); }} backgroundOpacity={backgroundOpacity} setBackgroundOpacity={(value) => { setBackgroundOpacity(value); setOpacityOverride(true); }} blurLevel={blurLevel} setBlurLevel={(value) => { setBlurLevel(value); setBlurOverride(true); }} resetBackground={resetBackground} activeThemeId={activeThemeId} installedThemes={installedThemes} selectTheme={(id) => { const selected = installedThemes.find((item) => item.id === id); if (id !== DEFAULT_THEME_ID && !selected) return; setActiveThemeId(id); const modes = selected?.colorModes ?? ["light", "dark", "system"]; if (!modes.includes(theme)) setTheme(modes.includes("light") ? "light" : modes[0] ?? "light"); const defaults = selected?.appearanceDefaults ?? (id === DEFAULT_THEME_ID ? DEFAULT_APPEARANCE : undefined); if (defaults?.material && !materialOverride) setMaterial(defaults.material); if (typeof defaults?.opacity === "number" && !opacityOverride) setBackgroundOpacity(Math.min(1, Math.max(0, defaults.opacity))); if (typeof defaults?.blurLevel === "number" && !blurOverride) setBlurLevel(Math.min(maximumWallpaperBlurLevel(platform), Math.max(0, defaults.blurLevel))); }} platform={platform} appearanceMessage={appearanceMessage} reducedTransparency={reducedTransparency} activityTrackingEnabled={activityTrackingEnabled} activityTrackingMessage={activityTrackingMessage} toggleActivityTracking={toggleActivityTracking} idleDetectionEnabled={idleDetectionEnabled} idleThresholdMinutes={idleThresholdMinutes} updateIdlePreferences={updateIdlePreferences} importTheme={importTheme} removeTheme={requestThemeRemoval} exportTheme={exportTheme} exportThemeTemplate={exportThemeTemplate} cssSnippets={userCssSnippets} cssSnippetPreferences={userCssSnippetsPreferences} importCssSnippet={importUserCssSnippet} refreshCssSnippets={() => void refreshUserCssSnippets()} openCssSnippetsFolder={() => void openUserCssSnippetsFolder()} toggleCssSnippet={toggleUserCssSnippet} moveCssSnippet={moveUserCssSnippet} disableAllCssSnippets={disableAllUserCssSnippets} configureCssSnippet={(id) => { setSnippetPreviewValues(null); setConfiguringSnippetId(id); }} exportCssSnippet={(id, includeValues) => void exportUserCssSnippet(id, includeValues)} removeCssSnippet={(id) => setPendingSnippetRemoval(id)} openWorkspace={(space, id) => void openWorkspaceById(space, id, "workspaces").catch((reason) => setError(message(reason)))} openNote={openGlobalNote} openDocument={openGlobalDocument} openTasks={() => navigateTasks()} openCalendar={() => navigateCalendar()} createTask={() => navigateTasks(true)} createEvent={() => navigateCalendar(true)} taskCreateRequest={taskCreateRequest} onTaskCreateHandled={() => setTaskCreateRequest(0)} eventCreateRequest={eventCreateRequest} onEventCreateHandled={() => setEventCreateRequest(0)} searchTaskId={searchTaskId} onSearchTaskHandled={() => setSearchTaskId(null)} searchEventId={searchEventId} onSearchEventHandled={() => setSearchEventId(null)} shortcutPreferences={shortcutPreferences} saveShortcuts={saveShortcuts} openStorageSpace={openStorageSpace} settingsOpen={settingsOpen} closeSettings={() => setSettingsOpen(false)} settingsCloseBlocked={packageImportLoading || themeReplacementRunning || themeRemovalRunning || backupDialogOpen || restoreDialogOpen || settingsTaskBusy} onSettingsBusyChange={setSettingsTaskBusy} />);
   const title = view.kind === "workspace" ? (active?.name ?? "Space") + " · Workspace" : view.kind === "note" ? (active?.name ?? "Space") + " · Note" : view.kind === "document" ? (active?.name ?? "Space") + " · Document" : view.kind === "space" ? (active?.name ?? "Space") + " · " + label(view.id) : label(view.id);
-  return <div className="app-shell" style={{ "--sidebar-width": sidebarOpen ? sidebarWidth + "px" : "0px" } as React.CSSProperties}>
+  return <div ref={appShellRef} className="app-shell" style={{ "--sidebar-width": sidebarOpen ? sidebarWidth + "px" : "0px" } as React.CSSProperties}>
     <div className="app-background" aria-hidden="true" />
-    <aside className="sidebar"><div className="sidebar-material" /><div className="sidebar-content"><div className="sidebar-brand-row"><div className="brand">{selectedTheme?.logoUrl ? <img src={selectedTheme.logoUrl} alt={selectedTheme?.logoAlt ?? "Vellum theme logo"} /> : "Vellum."}</div><button className="sidebar-search-trigger icon-button" type="button" onClick={() => setPalette(true)} aria-label="Search" aria-keyshortcuts="Meta+P Control+P" title={commandShortcutLabel("search.open", platform)}><Search size={16} /></button></div><nav className="navigation-list">{globals.map(({ id, label: text, icon: Icon }) => <Nav key={id} label={text} icon={<Icon size={16} />} active={view.kind === "global" && view.id === id} onClick={() => setView({ kind: "global", id })} />)}</nav><div className="sidebar-rule" /><section><div className="spaces-heading"><span>Spaces</span><SpaceAddMenu create={() => { setFolderTarget(null); setCreateSpaceError(null); setCreateOpen(true); }} newFolder={() => void createFolderAndEdit()} importSpace={() => { setImportFolderTarget(null); void openDialog({ multiple: false, directory: false, filters: [{ name: "Vellum Space", extensions: ["vel"] }] }).then((path) => { if (typeof path === "string") setImportArchive(path); }).catch((reason) => setSpaceFolderError("Could not open Space archive: " + message(reason))); }} /></div><SpaceSidebar spaces={spaces} state={spaceFolderState} activeId={activeSpaceId} activeView={view} ready={folderStateReady} error={spaceFolderError} clearError={() => setSpaceFolderError(null)} select={selectSpace} save={saveFolderState} createInFolder={(id) => { setFolderTarget(id); setCreateSpaceError(null); setCreateOpen(true); }} importInFolder={(id) => { setImportFolderTarget(id); void openDialog({ multiple: false, directory: false, filters: [{ name: "Vellum Space", extensions: ["vel"] }] }).then((path) => { if (typeof path === "string") setImportArchive(path); }).catch((reason) => setSpaceFolderError("Could not open Space archive: " + message(reason))); }} editingFolderId={folderEditingId} clearFolderEditing={() => setFolderEditingId(null)} beginFolderRename={beginFolderRename} renameFolder={renameFolder} deleteFolder={(id) => void deleteFolder(id)} exportSpace={(space) => setExportSpace(space)} deleteSpace={(space) => { setDeleteSpaceError(null); setSpaceToDelete(space); }} /></section></div><nav className="sidebar-footer"><Nav label="Settings" icon={<Settings size={16} />} active={settingsOpen} onClick={() => setSettingsOpen(true)} /></nav><div className="sidebar-resizer" onPointerDown={resize} /></aside>
+    <aside className="sidebar"><div className="sidebar-material" /><div className="sidebar-content"><div className="sidebar-brand-row"><div className="brand">{selectedTheme?.logoUrl ? <img src={selectedTheme.logoUrl} alt={selectedTheme?.logoAlt ?? "Vellum theme logo"} /> : "Vellum."}</div><button className="sidebar-search-trigger icon-button" type="button" onClick={() => setPalette(true)} aria-label="Search" aria-keyshortcuts="Meta+P Control+P" title={commandShortcutLabel("search.open", platform)}><Search size={16} /></button></div><nav className="navigation-list">{globals.map(({ id, label: text, icon: Icon }) => <Nav key={id} label={text} icon={<Icon size={16} />} active={view.kind === "global" && view.id === id} onClick={() => setView({ kind: "global", id })} />)}</nav><div className="sidebar-rule" /><section><div className="spaces-heading"><span>Spaces</span><SpaceAddMenu create={() => { setFolderTarget(null); setCreateSpaceError(null); setCreateOpen(true); }} newFolder={() => void createFolderAndEdit()} importSpace={() => { setImportFolderTarget(null); void openDialog({ multiple: false, directory: false, filters: [{ name: "Vellum Space", extensions: ["vel"] }] }).then((path) => { if (typeof path === "string") setImportArchive(path); }).catch((reason) => setSpaceFolderError("Could not open Space archive: " + message(reason))); }} /></div><SpaceSidebar spaces={spaces} state={spaceFolderState} activeId={activeSpaceId} activeView={view} ready={folderStateReady} error={spaceFolderError} clearError={() => setSpaceFolderError(null)} select={selectSpace} save={saveFolderState} createInFolder={(id) => { setFolderTarget(id); setCreateSpaceError(null); setCreateOpen(true); }} importInFolder={(id) => { setImportFolderTarget(id); void openDialog({ multiple: false, directory: false, filters: [{ name: "Vellum Space", extensions: ["vel"] }] }).then((path) => { if (typeof path === "string") setImportArchive(path); }).catch((reason) => setSpaceFolderError("Could not open Space archive: " + message(reason))); }} editingFolderId={folderEditingId} clearFolderEditing={() => setFolderEditingId(null)} beginFolderRename={beginFolderRename} renameFolder={renameFolder} deleteFolder={(id) => void deleteFolder(id)} exportSpace={(space) => setExportSpace(space)} deleteSpace={(space) => { setDeleteSpaceError(null); setSpaceToDelete(space); }} /></section></div><nav className="sidebar-footer"><Nav label="Settings" icon={<Settings size={16} />} active={settingsOpen} onClick={() => setSettingsOpen(true)} /></nav><div ref={sidebarResizerRef} className="sidebar-resizer" role="separator" aria-label="Resize sidebar" aria-orientation="vertical" aria-valuemin={176} aria-valuemax={320} aria-valuenow={Math.round(sidebarWidth)} tabIndex={0} onPointerDown={resize} onKeyDown={(event) => { if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return; event.preventDefault(); sidebarPreferenceStored.current = true; setSidebarWidth((width) => Math.max(176, Math.min(320, width + (event.key === "ArrowRight" ? 8 : -8)))); }} /></aside>
     <main className="main-workspace"><header className="topbar"><button className="icon-button" onClick={() => { sidebarPreferenceStored.current = true; setSidebarOpen((open) => !open); }}><PanelLeft size={16} /></button><span className="study-pulse" /><span className="crumb">{title}</span><button className="icon-button" onClick={() => setPalette(true)} aria-label={`Global search (${commandShortcutLabel("search.open", platform)})`} title={commandShortcutLabel("search.open", platform)}><Search size={16} /></button></header><div className="content-area">{view.kind === "workspace" && active && activeWorkspaceId ? <Workspace workspaceId={activeWorkspaceId} space={active} leave={() => setView({ kind: "space", id: spaceSection })} switchWorkspace={(id) => openWorkspaceById(active, id, spaceSection)} manageWorkspaces={() => { setSpaceSection("workspaces"); setView({ kind: "space", id: "workspaces" }); }} platform={platform} noteToOpen={null} onNoteOpened={() => setNoteToOpen(null)} /> : view.kind === "note" && active && noteToOpen ? <StandaloneNoteEditor note={noteToOpen.note} editTitle={noteToOpen.editTitle} back={() => { setNoteToOpen(null); setView({ kind: "space", id: "notes" }); }} /> : view.kind === "document" && active && documentToOpen ? <StandaloneDocumentViewer document={documentToOpen} initialPage={pdfReferencePage} back={() => { setDocumentToOpen(null); setPdfReferencePage(null); setView({ kind: "space", id: "documents" }); }} /> : view.kind === "space" && active ? <SpaceHome space={active} spaces={spaces} section={view.id} setSection={(id) => { setSpaceSection(id); setView({ kind: "space", id }); }} open={() => void openWorkspace(active, view.id)} openWorkspaceById={(id) => openWorkspaceFromBrowser(active, id)} openNote={(note, editTitle = false) => { setSpaceSection("notes"); setNoteToOpen({ note, editTitle }); setView({ kind: "note" }); recordRecentSearchResource("note", note.id, note.spaceId); }} openDocument={(document) => { setSpaceSection("documents"); setDocumentToOpen(document); setView({ kind: "document" }); recordRecentSearchResource("document", document.id, document.spaceId); }} /> : view.kind === "global" ? renderGlobal(view.id) : null}{view.kind !== "global" && settingsOpen && renderGlobal("settings")}</div></main>
       <ExternalFileDropController activeSpace={active} spaces={spaces} view={view} navigate={(section) => { setNoteToOpen(null); setSpaceSection(section); setView({ kind: "space", id: section }); }} />
       {error && <div className="app-error-toast" role="alert"><span>{error}</span><button className="icon-button" onClick={() => setError(null)} aria-label="Dismiss error"><X size={14} /></button></div>}
@@ -807,14 +841,18 @@ function ExternalFileDropController({ activeSpace, spaces, view, navigate }: { a
   const [pendingPaths, setPendingPaths] = useState<string[] | null>(null);
   const [destinationId, setDestinationId] = useState("");
   const internalDragKind = useRef<InternalDragKind | null>(null);
+  const nativeDragSession = useRef(new NativeExternalDragSession());
   const section = dropSection(view);
 
   useEffect(() => {
-    const start = (event: Event) => { internalDragKind.current = ((event as CustomEvent<{ kind?: InternalDragKind }>).detail?.kind ?? "space"); setDragging(false); };
-    const end = () => { internalDragKind.current = null; setDragging(false); };
+    const clear = () => { nativeDragSession.current.cancel(); setDragging(false); };
+    const start = (event: Event) => { internalDragKind.current = ((event as CustomEvent<{ kind?: InternalDragKind }>).detail?.kind ?? "space"); clear(); };
+    const end = () => { internalDragKind.current = null; clear(); };
+    const blur = () => { internalDragKind.current = null; clear(); };
     window.addEventListener("vellum:internal-drag-start", start);
     window.addEventListener("vellum:internal-drag-end", end);
-    return () => { window.removeEventListener("vellum:internal-drag-start", start); window.removeEventListener("vellum:internal-drag-end", end); };
+    window.addEventListener("blur", blur);
+    return () => { window.removeEventListener("vellum:internal-drag-start", start); window.removeEventListener("vellum:internal-drag-end", end); window.removeEventListener("blur", blur); };
   }, []);
 
   useEffect(() => {
@@ -867,24 +905,51 @@ function ExternalFileDropController({ activeSpace, spaces, view, navigate }: { a
     let disposed = false;
     let unlisten: (() => void) | undefined;
     void getCurrentWebview().onDragDropEvent((event) => {
-      // Tauri reports webview-originated HTML drags through the same native
-      // stream as Finder/Explorer files. Only accept that stream when no
-      // application-owned drag is active.
-      if (!shouldHandleExternalFileDrag(internalDragKind.current)) { setDragging(false); return; }
-      if (event.payload.type === "drop" && event.payload.paths.length === 0) { setDragging(false); return; }
-      if (event.payload.type === "drop") {
-        const detail = { paths: event.payload.paths, position: event.payload.position, handled: false };
-        window.dispatchEvent(new CustomEvent("vellum:note-image-drop", { detail }));
-        if (detail.handled) { setDragging(false); return; }
+      const payload = event.payload;
+      if (payload.type === "leave") {
+        nativeDragSession.current.cancel();
+        setDragging(false);
+        if (section === "workspace") window.dispatchEvent(new CustomEvent("vellum:external-workspace-drop", { detail: payload }));
+        return;
       }
-      if (section === "workspace") {
-        window.dispatchEvent(new CustomEvent("vellum:external-workspace-drop", { detail: event.payload }));
+      if (internalDragKind.current !== null) { nativeDragSession.current.cancel(); setDragging(false); return; }
+      if (payload.type === "enter") {
+        const accepted = nativeDragSession.current.enter(internalDragKind.current, payload.paths);
+        if (section === "workspace") window.dispatchEvent(new CustomEvent("vellum:external-workspace-drop", { detail: accepted ? payload : { type: "leave" } }));
+      } else if (payload.type === "drop") {
+        const paths = nativeDragSession.current.consumeDrop(internalDragKind.current, payload.paths);
+        setDragging(false);
+        if (!paths) {
+          if (section === "workspace") window.dispatchEvent(new CustomEvent("vellum:external-workspace-drop", { detail: { type: "leave" } }));
+          return;
+        }
+        const scale = window.devicePixelRatio || 1;
+        const target = document.elementFromPoint(payload.position.x / scale, payload.position.y / scale);
+        const isImageForNote = containsImageFilePath(paths) && !!target?.closest(".note-editor");
+        const detail = { paths, position: payload.position, handled: false };
+        if (isImageForNote) window.dispatchEvent(new CustomEvent("vellum:note-image-drop", { detail }));
+        if (detail.handled) {
+          if (section === "workspace") window.dispatchEvent(new CustomEvent("vellum:external-workspace-drop", { detail: { type: "leave" } }));
+          return;
+        }
+        if (section === "workspace") {
+          window.dispatchEvent(new CustomEvent("vellum:external-workspace-drop", { detail: { ...payload, paths } }));
+          return;
+        }
+        handleDrop(paths);
+        return;
+      } else if (!nativeDragSession.current.isActive(internalDragKind.current)) {
         setDragging(false);
         return;
       }
-      if (event.payload.type === "enter" || event.payload.type === "over") setDragging(true);
-      if (event.payload.type === "leave") setDragging(false);
-      if (event.payload.type === "drop") handleDrop(event.payload.paths);
+
+      const position = "position" in payload ? payload.position : null;
+      const active = nativeDragSession.current.isActive(internalDragKind.current);
+      const overNoteEditor = !!position && !!document.elementFromPoint(position.x / (window.devicePixelRatio || 1), position.y / (window.devicePixelRatio || 1))?.closest(".note-editor");
+      setDragging(shouldShowExternalDropFeedback(nativeDragSession.current, internalDragKind.current, overNoteEditor));
+      if (section === "workspace" && active) {
+        window.dispatchEvent(new CustomEvent("vellum:external-workspace-drop", { detail: payload }));
+      }
     }).then((listener) => {
       if (disposed) listener(); else unlisten = listener;
     }).catch((reason) => setSummary({ kind: "error", text: "Native file drop is unavailable: " + message(reason) }));
@@ -1236,48 +1301,11 @@ function StandaloneDocumentViewer({ document: initialDocument, initialPage, back
   return <section className="standalone-note standalone-document"><header className="standalone-note-toolbar"><button className="icon-button" onClick={back} aria-label="Back to Documents"><ArrowLeft size={16} /></button><span>Documents</span><span>›</span>{renaming ? <InlineResourceRename resource={{ id: document.id, title: document.title, kind: isPdf ? "pdf" : "document", fileType: document.fileType }} onRenamed={(title) => { setDocument((current) => ({ ...current, title })); setRenaming(false); }} onCancel={() => setRenaming(false)} /> : <span>{document.title}</span>}<div className="standalone-document-actions"><button className="icon-button" onClick={() => setMenuOpen((open) => !open)} aria-label="Document options" aria-haspopup="menu" aria-expanded={menuOpen}><MoreHorizontal size={16} /></button>{menuOpen && <div className="split-menu-popover standalone-document-menu" role="menu"><button role="menuitem" onClick={() => { setRenaming(true); setMenuOpen(false); }}><Pencil size={14} aria-hidden="true" />Rename</button></div>}</div></header>{error && <p className="status-message" role="alert">{error}</p>}{isPdf ? <div className="standalone-document-canvas"><PdfViewer documentId={document.id} title={document.title} readingState={initialPage ? { pdfPage: initialPage } : undefined} /></div> : <div className="standalone-document-unavailable"><p>{document.title}</p><span>Preview is not available for this document type.</span><button className="button quiet" onClick={() => void openExternally()} disabled={opening}>{opening ? "Opening…" : "Open Externally"}</button></div>}</section>;
 }
 function SettingsModal({ children, close, closeDisabled }: { children: React.ReactNode; close: () => void; closeDisabled: boolean }) {
-  const dialogRef = useRef<HTMLElement | null>(null);
-  const closeRef = useRef(close);
-  const disabledRef = useRef(closeDisabled);
-  useEffect(() => { closeRef.current = close; disabledRef.current = closeDisabled; }, [close, closeDisabled]);
-  useEffect(() => {
-    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const dialog = dialogRef.current;
-    const focusables = () => Array.from(dialog?.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])') ?? []).filter((element) => element.getClientRects().length > 0);
-    focusables()[0]?.focus();
-    const keydown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        const target = event.target instanceof Element ? event.target : null;
-        const nested = target?.closest(".modal-backdrop:not(.settings-overlay-backdrop), [role='dialog']:not(.settings-dialog), [role='alertdialog'], .theme-card-menu, .css-snippet-menu, .scheme-preview-overlay")
-          || dialog?.querySelector(".theme-card-menu, .css-snippet-menu, .scheme-preview-overlay, .shortcuts-conflict[role='alertdialog'], .shortcut-record.is-recording");
-        if (nested || disabledRef.current) return;
-        event.preventDefault(); event.stopPropagation(); closeRef.current(); return;
-      }
-      if (event.key !== "Tab" || !dialog) return;
-      const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest(".modal-backdrop:not(.settings-overlay-backdrop), [role='dialog']:not(.settings-dialog), [role='alertdialog'], .scheme-preview-overlay")) return;
-      const items = focusables();
-      if (items.length === 0) { event.preventDefault(); dialog.focus(); return; }
-      const first = items[0], last = items[items.length - 1];
-      if (event.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) { event.preventDefault(); last.focus(); }
-      else if (!event.shiftKey && (document.activeElement === last || !dialog.contains(document.activeElement))) { event.preventDefault(); first.focus(); }
-    };
-    const focusin = (event: FocusEvent) => {
-      const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest(".modal-backdrop:not(.settings-overlay-backdrop), [role='dialog']:not(.settings-dialog)")) return;
-      if (dialog && target && !dialog.contains(target)) focusables()[0]?.focus();
-    };
-    window.addEventListener("keydown", keydown, true);
-    document.addEventListener("focusin", focusin, true);
-    return () => {
-      window.removeEventListener("keydown", keydown, true);
-      document.removeEventListener("focusin", focusin, true);
-      if (previousFocus?.isConnected) previousFocus.focus();
-    };
-  }, []);
-  return createPortal(<div className="settings-overlay-backdrop"><section className="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-dialog-title" tabIndex={-1} ref={dialogRef as React.RefObject<HTMLElement>} onMouseDown={(event) => event.stopPropagation()}>{children}</section></div>, document.body);
+  return <OverlayPortal className="settings-overlay-backdrop" label="Settings" dismiss={closeDisabled ? undefined : close}>
+    <section className="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-dialog-title" tabIndex={-1} onMouseDown={(event) => event.stopPropagation()}>{children}</section>
+  </OverlayPortal>;
 }
-function Modal({ children, close }: { children: React.ReactNode; close: () => void }) { useEffect(() => { const escape = (event: KeyboardEvent) => { if (event.key === "Escape") close(); }; window.addEventListener("keydown", escape); return () => window.removeEventListener("keydown", escape); }, [close]); return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}><section className="dialog" role="dialog" onMouseDown={(event) => event.stopPropagation()}>{children}</section></div>; }
+function Modal({ children, close }: { children: React.ReactNode; close: () => void }) { return <OverlayPortal className="modal-backdrop" dismiss={close} dismissOnBackdrop><section className="dialog" role="dialog" aria-modal="true" onMouseDown={(event) => event.stopPropagation()}>{children}</section></OverlayPortal>; }
 function PageHeader({ title, extra }: { title: string; extra?: React.ReactNode }) { return <header className="page-header"><h1>{title}</h1>{extra}</header>; } function Placeholder({ title }: { title: string }) { return <div className="placeholder-page"><PageHeader title={title} /><p>This view is ready for local content.</p></div>; }
 async function createInitialWorkspace(spaceId: string, name: string) {
   const workspace = await workspaceRepository.createWorkspace(spaceId, name);

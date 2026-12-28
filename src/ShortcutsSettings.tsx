@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { captureShortcut, defaultShortcut, effectiveShortcut, SHORTCUT_COMMANDS, shortcutConflicts, shortcutLabel, type Shortcut, type ShortcutPreferences } from "./data/shortcuts";
 import type { Platform } from "./platform";
+import { OverlayPortal } from "./OverlayPortal";
 
 export default function ShortcutsSettings({ preferences, platform, save }: { preferences: ShortcutPreferences; platform: Platform; save: (value: ShortcutPreferences) => void }) {
   const [query, setQuery] = useState("");
@@ -55,7 +56,7 @@ export default function ShortcutsSettings({ preferences, platform, save }: { pre
     {notice && <p className="appearance-note" role="status">{notice}</p>}
     <div className="shortcuts-list">{commands.map((command) => { const binding = effectiveShortcut(command, preferences, platform); const recordingThis = recording === command.id; return <div key={command.id} className="shortcut-row" data-shortcut-command={command.id} data-shortcut-category={command.category} onKeyDown={(event) => keyDown(event, command.id)}><div className="shortcut-command"><strong>{command.name}</strong><small>{command.category} · {command.contexts.join(", ")}</small></div><div className="shortcut-row-actions"><button className={`shortcut-record${recordingThis ? " is-recording" : ""}`} aria-label={`Record shortcut for ${command.name}`} aria-pressed={recordingThis} onClick={(event) => { setNotice(""); setRecording(recordingThis ? null : command.id); event.currentTarget.focus(); }}>{recordingThis ? "Press keys…" : shortcutLabel(binding, platform)}</button><button className="text-action shortcut-remove" disabled={!binding} onClick={() => update(command.id, null)} aria-label={`Remove shortcut for ${command.name}`}>Remove</button><button className="text-action shortcut-reset" disabled={JSON.stringify(binding) === JSON.stringify(defaultShortcut(command, platform))} onClick={() => update(command.id, "reset")}>Reset</button></div></div>; })}</div>
     {commands.length === 0 && <p className="empty-state">No matching commands.</p>}
-    {pending && <div className="shortcuts-conflict" role="alertdialog" aria-modal="true" aria-label="Shortcut conflict"><strong>{shortcutLabel(pending.binding, platform)} is already assigned</strong><p>{pending.conflicts.map((id) => SHORTCUT_COMMANDS.find((item) => item.id === id)?.name).join(", ")}</p><div><button className="text-action" onClick={() => confirmConflict("keep")}>Keep existing</button><button className="button" onClick={() => confirmConflict("replace")}>Replace conflicting shortcuts</button></div></div>}
+    {pending && <OverlayPortal className="shortcuts-conflict-overlay" dismiss={() => setPending(null)}><div className="shortcuts-conflict" role="alertdialog" aria-modal="true" aria-label="Shortcut conflict"><strong>{shortcutLabel(pending.binding, platform)} is already assigned</strong><p>{pending.conflicts.map((id) => SHORTCUT_COMMANDS.find((item) => item.id === id)?.name).join(", ")}</p><div><button className="text-action" onClick={() => confirmConflict("keep")}>Keep existing</button><button className="button" onClick={() => confirmConflict("replace")}>Replace conflicting shortcuts</button></div></div></OverlayPortal>}
   </section>;
 }
 

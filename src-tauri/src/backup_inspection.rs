@@ -1132,9 +1132,14 @@ pub(crate) fn validate_workspace_layout(layout: &Value) -> Result<(), String> {
                             .as_f64()
                             .is_some_and(|zoom| zoom.is_finite() && (0.1..=5.0).contains(&zoom))
                     }) || view.get("zoomMode").is_some_and(|value| {
-                        !matches!(value.as_str(), Some("fit-width" | "manual"))
+                        !matches!(value.as_str(), Some("fit-page" | "fit-width" | "manual"))
                     }) {
                         return Err("PDF reading zoom state is invalid.".into());
+                    }
+                    if view.get("editorMode").is_some_and(|value| {
+                        !matches!(value.as_str(), Some("source" | "live" | "reading"))
+                    }) {
+                        return Err("Note editor view mode is invalid.".into());
                     }
                 }
                 if tab.get("resourceId").and_then(Value::as_str).is_some() {
@@ -1699,6 +1704,31 @@ mod tests {
     };
     use std::{fs, io::Write, sync::atomic::AtomicBool};
     use zip::{ZipWriter, write::SimpleFileOptions};
+
+    #[test]
+    fn workspace_validation_allows_multiple_tab_instances_of_one_resource() {
+        let resource_id = uuid::Uuid::new_v4().to_string();
+        let note_id = uuid::Uuid::new_v4().to_string();
+        let layout = serde_json::json!({
+            "version": 1,
+            "root": {
+                "kind": "pane",
+                "id": "pane",
+                "activeTabId": "tab-note",
+                "tabs": [
+                    {"id":"tab-one","resourceKind":"pdf","resourceId":resource_id,"title":"Paper.pdf","viewState":{"pdfPage":2,"zoom":1.25}},
+                    {"id":"tab-two","resourceKind":"pdf","resourceId":resource_id,"title":"Paper.pdf","viewState":{"pdfPage":11,"zoom":1.8}},
+                    {"id":"tab-note","resourceKind":"note","resourceId":note_id,"title":"Notes","viewState":{"cursor":18,"selectionAnchor":9,"editorMode":"live"}}
+                ]
+            },
+            "recentlyClosed": []
+        });
+        assert!(validate_workspace_layout(&layout).is_ok());
+
+        let mut invalid_mode = layout.clone();
+        invalid_mode["root"]["tabs"][2]["viewState"]["editorMode"] = serde_json::json!("unknown");
+        assert!(validate_workspace_layout(&invalid_mode).is_err());
+    }
 
     fn fixture_plan(label: &str) -> (std::path::PathBuf, BuiltManifest) {
         let parent = std::env::temp_dir().join(format!(

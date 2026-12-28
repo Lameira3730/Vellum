@@ -30,19 +30,19 @@
 - [x] Managed/referenced document library with SHA-256 deduplication and recovery settings
 - [x] `.vel` Space export/import, `.velbackup` backup/restore (restore currently macOS-only), `.veltheme` packages, `.velsnippet` snippets, and `.velscheme` configuration schemes
 
-## Pre-Release (`v0.9.0` Beta) Remaining Items
+## Completed v0.9.0 Release Prerequisites
 
-- [ ] Upgrade `pdfjs-dist` to resolve `GHSA-hq66-cqwq-w95j`
-- [ ] Configure explicit offline Content Security Policy in `src-tauri/tauri.conf.json`
-- [ ] Windows validation and `restore_library_backup` parity (or document beta limitation)
-- [ ] Add GitHub Actions CI for macOS and Windows
-- [ ] Select project license and bump manifests to `0.9.0` at release time
+- [x] Upgrade `pdfjs-dist` to resolve `GHSA-hq66-cqwq-w95j`
+- [x] Configure explicit offline Content Security Policy in `src-tauri/tauri.conf.json`
+- [x] Document Windows runtime validation and macOS-only `restore_library_backup` as beta limitations
+- [x] Add GitHub Actions CI for macOS and Windows
+- [x] Select the project license and synchronize the v0.9.0 release manifests
 
-## Milestone 3 workspace requirements
+## Workspace requirements — implemented
 
-Implement the recursive workspace engine around pane-local tab collections. The active document picker
-replaces only an active tab; new tab and split view remain separate commands. Persist tab order, active
-tab, editor/PDF view state, and each Space's recursive layout. Closing a pane's last tab removes that
-pane; when no panes remain, return to Space Home or a minimal empty workspace.
+The recursive workspace engine uses pane-local tab collections. The active document picker replaces only
+the active tab; new tab and split view remain separate commands. Tab order, active tab, editor/PDF view
+state, and each Space's recursive layout persist independently. Closing a pane's last tab removes that
+pane; when no panes remain, Vellum shows an empty pane that can open content.
 
 Each milestone must preserve offline operation, local ownership, keyboard support, and the content-first desktop visual language.

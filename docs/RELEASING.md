@@ -51,12 +51,13 @@ npm run tauri build -- --bundles app   # Unsigned local bundle (no signing key n
    ```
    Pushing a `vX.Y.Z` tag triggers `.github/workflows/release.yml`, which:
    - Validates the SemVer tag against all version manifests (`validate-version`).
-   - Builds `aarch64-apple-darwin` (DMG + updater), `x86_64-apple-darwin` (DMG + updater), and `x86_64-pc-windows-msvc` (NSIS + updater) with `tauri-apps/tauri-action` pinned to an immutable commit SHA.
+   - Builds `aarch64-apple-darwin` and `x86_64-apple-darwin` (DMG + signed updater artifacts), plus `x86_64-pc-windows-msvc` and `i686-pc-windows-msvc` (NSIS + signed updater artifacts), using `tauri-apps/tauri-action` pinned to an immutable commit SHA.
+   - Packages a matching Windows x64 and x86 ZIP, each containing its NSIS installer.
    - Uploads artifacts, `.sig` files, and the merged `latest.json` into a **draft** GitHub Release (`prerelease: false` so `releases/latest/download/latest.json` resolves correctly).
-   - Downloads `latest.json` and verifies version, all three targets, HTTPS URLs, signatures, and uploaded assets (`verify-release-manifest`).
+   - Downloads `latest.json` and verifies version, all four updater targets (`darwin-aarch64`, `darwin-x86_64`, `windows-x86_64`, and `windows-i686`), HTTPS URLs, non-empty signatures, and uploaded assets (`verify-release-manifest`).
 3. **Inspect workflow results & verify the draft release**
-   - Confirm all three matrix jobs and `verify-release-manifest` succeeded in GitHub Actions.
-   - Inspect the draft release assets: both macOS DMGs, Windows NSIS installer, updater archives, `.sig` files, and `latest.json`.
+   - Confirm all four matrix jobs and `verify-release-manifest` succeeded in GitHub Actions.
+   - Inspect the draft release assets: both macOS DMGs, Windows x64 and x86 NSIS installers and ZIPs, updater archives, `.sig` files, and `latest.json`.
    - Confirm `LICENSE` (GPL-3.0-only) and `THIRD_PARTY_NOTICES.md` remain accurate.
 4. **Publish manually**
    - Once verified, edit the draft release notes on GitHub and click **Publish release**.

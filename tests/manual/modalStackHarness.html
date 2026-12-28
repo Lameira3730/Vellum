@@ -1,0 +1,68 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Vellum modal stack regression</title></head>
+<body><link rel="stylesheet" href="/src/App.css"><main id="root"></main><pre id="result">running</pre>
+<script type="module">
+import React, { useState } from "react";
+import { createRoot } from "react-dom/client";
+import { OverlayPortal } from "/src/OverlayPortal.tsx";
+
+const h = React.createElement;
+function Harness() {
+  const [settings, setSettings] = useState(true);
+  const [secondary, setSecondary] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const [events, setEvents] = useState([]);
+  const note = (value) => setEvents((all) => [...all, value]);
+  return h(React.Fragment, null,
+    h("button", { id: "outside", onClick: () => note("outside-click") }, "outside"),
+    settings && h(OverlayPortal, { className: "settings-overlay-backdrop", dismiss: () => setSettings(false) },
+      h("section", { className: "settings-dialog", role: "dialog", "aria-modal": "true", "aria-label": "Settings" },
+        h("button", { id: "open-secondary", onClick: () => setSecondary(true) }, "Open theme import"),
+        h("button", { id: "settings-action", onClick: () => note("settings-action") }, "Settings action"))),
+    secondary && h(OverlayPortal, { className: "modal-backdrop", dismiss: () => { setSecondary(false); note("secondary-escape"); } },
+      h("section", { className: "dialog", role: "dialog", "aria-modal": "true", "aria-label": "Theme import", style: { position: "relative" } },
+        h("button", { id: "open-confirm", onClick: () => setConfirm(true) }, "Remove theme"),
+        h("button", { id: "close-secondary", onClick: () => setSecondary(false) }, "Cancel"),
+        h("div", { id: "menu-test", style: { position: "absolute", top: "100%", left: 0, zIndex: 100 } }, "Theme menu"))),
+    confirm && h(OverlayPortal, { className: "modal-backdrop", dismiss: () => { setConfirm(false); note("confirm-escape"); } },
+      h("section", { className: "dialog", role: "alertdialog", "aria-modal": "true", "aria-label": "Confirm removal" },
+        h("button", { id: "confirm-remove", onClick: () => { setConfirm(false); setSecondary(false); note("confirmed"); } }, "Confirm removal"),
+        h("button", { id: "cancel-confirm", onClick: () => setConfirm(false) }, "Cancel"))),
+    h("output", { id: "events" }, events.join(",")));
+}
+createRoot(document.getElementById("root")).render(h(Harness));
+
+const wait = () => new Promise((resolve) => setTimeout(resolve, 40));
+const click = (id) => document.getElementById(id).click();
+const key = (key) => document.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+const run = async () => {
+  try {
+    await wait();
+    const check = (condition, name) => { if (!condition) throw new Error(name); };
+    click("open-secondary"); await wait();
+    const settings = document.querySelector(".settings-overlay-backdrop");
+    const secondary = document.querySelector(".modal-backdrop");
+    check(settings && secondary && settings.compareDocumentPosition(secondary) & Node.DOCUMENT_POSITION_FOLLOWING, "portals not mounted in body order");
+    check(Number(secondary.dataset.overlayDepth) > Number(settings.dataset.overlayDepth), "secondary modal is not topmost");
+    check(secondary.getBoundingClientRect().width === innerWidth, "secondary backdrop is not viewport sized");
+    check(document.activeElement.id === "open-confirm", "focus did not enter secondary dialog");
+    const backgroundButton = document.getElementById("settings-action").getBoundingClientRect();
+    check(document.elementFromPoint(backgroundButton.left + 2, backgroundButton.top + 2) !== document.getElementById("settings-action"), "background Settings control can receive pointer input");
+    const menu = document.getElementById("menu-test");
+    const menuRect = menu.getBoundingClientRect();
+    check(menu.closest(".modal-backdrop") === secondary && menuRect.width > 0 && menuRect.height > 0, "modal-owned popover is clipped or hidden");
+    check(document.elementFromPoint(menuRect.left + 2, menuRect.top + 2) === menu, "modal-owned popover is not the visible hit target");
+    key("Escape"); await wait();
+    check(!document.querySelector(".modal-backdrop") && !!document.querySelector(".settings-overlay-backdrop"), "Escape did not close only the top dialog");
+    check(document.activeElement.id === "open-secondary", "focus did not return to Settings trigger");
+    click("open-secondary"); await wait(); click("open-confirm"); await wait();
+    check(document.querySelectorAll(".modal-backdrop").length === 2, "nested confirmation did not mount");
+    key("Escape"); await wait();
+    check(document.querySelectorAll(".modal-backdrop").length === 1 && !!document.querySelector(".settings-overlay-backdrop"), "nested Escape closed more than the confirmation");
+    click("close-secondary"); await wait();
+    check(document.activeElement.id === "open-secondary", "focus restoration failed after closing secondary dialog");
+    document.getElementById("result").textContent = "PASS: Settings → theme import → confirmation layers, Escape topmost behavior, focus return, and modal-contained popover geometry.";
+  } catch (error) { document.getElementById("result").textContent = `FAIL: ${error}`; }
+};
+void run();
+</script></body></html>

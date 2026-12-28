@@ -75,6 +75,7 @@ test("internal Space, folder and workspace-tab protocols never pass through as e
   assert.equal(shouldHandleExternalFileDrag("folder"), false);
   const finderPdf = { getData: () => "" };
   assert.equal(readInternalSidebarDrag(finderPdf), null);
-  assert.equal(shouldHandleExternalFileDrag(null), true); // Finder/Explorer file drags remain eligible.
+  assert.equal(shouldHandleExternalFileDrag(null, []), false);
+  assert.equal(shouldHandleExternalFileDrag(null, ["/external/lecture.pdf"]), true); // Finder/Explorer file drags remain eligible when supported files are present.
   assert.deepEqual(classifyImportPaths(["/external/lecture.pdf"]).documents, ["/external/lecture.pdf"]);
 });

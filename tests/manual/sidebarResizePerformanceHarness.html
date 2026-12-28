@@ -1,0 +1,75 @@
+<!doctype html>
+<html data-theme="light"><head><meta charset="utf-8"><title>Sidebar resize performance comparison</title></head>
+<body><link rel="stylesheet" href="/src/App.css"><main style="height:100vh;display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:8px;padding:8px">
+  <header><button id="run">Run 4 layout cases</button> <span>Baseline = React width state per move; optimized = CSS variable per animation frame + final state commit.</span></header>
+  <div id="root"></div><pre id="result">pending</pre>
+</main>
+<script type="module">
+import React, { Profiler, forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+
+const h = React.createElement;
+const makeRows = (start, count) => Array.from({ length: count }, (_, index) => h("p", { key: start + index }, `Note line ${start + index + 1}: readable content used to give React and layout a realistic resize workload.`));
+const makePages = () => Array.from({ length: 12 }, (_, index) => h("section", { key: index, style: { width: 540, height: 700, margin: "12px auto", background: "var(--canvas)", border: "1px solid var(--border-subtle)" } }, h("canvas", { width: 540, height: 700, style: { width: "100%", height: "100%" } })));
+function Workload({ scenario }) {
+  if (scenario === "empty") return h("div", { style: { height: "100%" } });
+  if (scenario === "note") return h("article", { className: "note-editor", style: { overflow: "auto", height: "100%", padding: 18 } }, makeRows(0, 720));
+  if (scenario === "pdf") return h("div", { className: "pdf-viewer", style: { overflow: "auto", height: "100%" } }, makePages());
+  return h("div", { className: "workspace-split is-horizontal", style: { height: "100%" } }, [0, 1, 2, 3].map((pane) => h("article", { key: pane, className: "workspace-pane", style: { overflow: "auto", padding: 8 } }, h("strong", null, `Pane ${pane + 1}`), makeRows(pane * 180, 180))));
+}
+const Shell = forwardRef(function Shell({ mode, scenario, onCommit, onPreferenceWrite }, ref) {
+  const [width, setWidth] = useState(220);
+  const shell = useRef(null);
+  const pending = useRef(width);
+  const frame = useRef(null);
+  useEffect(() => { onPreferenceWrite(); }, [width, onPreferenceWrite]);
+  useImperativeHandle(ref, () => ({
+    move(next) {
+      pending.current = next;
+      if (mode === "baseline") { setWidth(next); return; }
+      if (frame.current !== null) return;
+      frame.current = requestAnimationFrame(() => { frame.current = null; shell.current.style.setProperty("--sidebar-width", `${pending.current}px`); });
+    },
+    finish() {
+      if (frame.current !== null) cancelAnimationFrame(frame.current);
+      frame.current = null;
+      shell.current.style.setProperty("--sidebar-width", `${pending.current}px`);
+      setWidth(pending.current);
+      document.body.classList.remove("is-resizing-layout", "is-resizing-sidebar");
+    },
+  }), [mode]);
+  return h(Profiler, { id: scenario, onRender: onCommit }, h("div", { ref: shell, className: "app-shell", style: { "--sidebar-width": `${width}px` } },
+    h("aside", { className: "sidebar" }, h("div", { className: "sidebar-content" }, "Sidebar")),
+    h("main", { className: "main-workspace", style: { minWidth: 0 } }, h(Workload, { scenario }))));
+});
+
+const root = createRoot(document.getElementById("root"));
+const raf = () => new Promise((resolve) => setTimeout(resolve, 16));
+const waitFor = async (predicate) => { for (let attempt = 0; attempt < 120; attempt++) { if (predicate()) return; await raf(); } throw new Error("Timed out waiting for render"); };
+document.getElementById("run").onclick = async () => {
+  const results = [];
+  document.getElementById("run").disabled = true;
+  try {
+    for (const scenario of ["empty", "note", "pdf", "split"]) {
+      for (const mode of ["baseline", "optimized"]) {
+        let commits = 0, preferenceWrites = 0;
+        const api = React.createRef();
+        root.render(h(Shell, { key: `${scenario}:${mode}`, ref: api, mode, scenario, onCommit: () => { commits++; }, onPreferenceWrite: () => { preferenceWrites++; } }));
+        await waitFor(() => api.current);
+        await raf();
+        commits = 0; preferenceWrites = 0;
+        document.body.classList.add("is-resizing-layout", "is-resizing-sidebar");
+        for (let index = 0; index < 60; index++) {
+          await raf();
+          api.current.move(180 + index * 2);
+        }
+        api.current.finish(); await raf();
+        results.push({ scenario, mode, pointerSamples: 60, reactCommits: commits, preferenceWrites });
+      }
+    }
+    document.getElementById("result").textContent = JSON.stringify(results, null, 2);
+  } catch (error) { document.getElementById("result").textContent = `FAIL: ${error}`; }
+  document.getElementById("run").disabled = false;
+};
+document.getElementById("run").click();
+</script></body></html>

@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Markdown list rendering regression</title><style>body{margin:0;padding:12px;font:14px system-ui}#app{width:min(460px,calc(100vw - 24px));height:calc(100vh - 70px)}.note-editor{height:100%}#result{white-space:pre-wrap}</style></head>
+<body><div id="app"></div><pre id="result">Loading…</pre><script type="module">
+import React from "react";
+import { createRoot } from "react-dom/client";
+import { flushSync } from "react-dom";
+import { EditorView } from "@codemirror/view";
+import "/src/App.css";
+import NoteEditor from "/src/NoteEditor.tsx";
+
+const space = { id: "lists-space", name: "Lists", archived: false, metadataJson: "{}", createdAt: 1, updatedAt: 1 };
+window.__TAURI_INTERNALS__ = { invoke: async (command) => {
+  if (command === "list_spaces") return [space];
+  if (command === "list_notes") return [];
+  if (command === "get_view_preferences") return null;
+  throw new Error(`Unexpected harness invoke: ${command}`);
+} };
+const initial = `# Heading one\n## Heading two\n### Heading three\n#### Heading four\n##### Heading five\n###### Heading six\n1. Ordered item with **bold text** and [a link](https://example.com) that wraps into the next visual line at this deliberately narrow pane width.\n2. Second item\n   - Nested bullet\n     continuation text stays aligned with its item.\n   1. Nested ordered item\n- [ ] Task item\n- [x] Completed task`;
+let content = initial;
+let mode = "live";
+const root = createRoot(document.getElementById("app"));
+function render() { root.render(React.createElement(NoteEditor, { noteId: "lists-note", spaceId: space.id, paneId: "lists-pane", tabId: "lists-tab", title: "Lists", content, active: true, viewState: { scrollTop: 0, scrollLeft: 0, cursor: initial.length, selectionAnchor: initial.length, editorMode: mode }, onViewStateChange: () => {}, onChange: (value) => { content = value; }, onRename: async () => {}, startTitleEdit: false, onTitleEditStarted: () => {} })); }
+const wait = async (test, label) => { const end = Date.now() + 8000; while (!test()) { if (Date.now() > end) throw new Error(`Timed out: ${label}`); await new Promise((resolve) => setTimeout(resolve, 40)); } };
+const report = [];
+const assert = (condition, message) => { if (!condition) throw new Error(message); };
+try {
+  render();
+  document.getElementById("result").textContent = `Rendered initial CodeMirror (${document.querySelector(".cm-scroller")?.clientWidth ?? "missing"}px)`;
+  await wait(() => document.querySelector(".cm-scroller")?.clientWidth > 0, "editor layout");
+  document.getElementById("result").textContent = "Initial layout ready";
+  const editor = EditorView.findFromDOM(document.querySelector(".cm-content"));
+  assert(editor, "CodeMirror view is available");
+  await wait(() => document.querySelectorAll(".cm-live-heading").length === 6, "six rendered heading levels");
+  assert(!editor.contentDOM.textContent.includes("# Heading"), `inactive heading markers are visible: ${editor.contentDOM.textContent}`);
+  for (let level = 1; level <= 6; level++) assert(document.querySelector(`.cm-live-heading-${level}`), `heading level ${level} typography is missing`);
+  editor.dispatch({ selection: { anchor: 2 } });
+  assert(editor.contentDOM.textContent.includes("# Heading one"), "active heading marker is hidden");
+  assert(!editor.contentDOM.textContent.includes("## Heading two"), "unrelated heading syntax became visible");
+  editor.dispatch({ selection: { anchor: initial.length } });
+  assert(!editor.contentDOM.textContent.includes("# Heading"), "heading markers remained visible after leaving the heading");
+  report.push({ headingLevels: 6, inactiveMarkers: "hidden", activeMarker: "visible", unrelatedMarkers: "hidden", markersAfterLeaving: "hidden" });
+  const inspect = async (targetMode) => {
+    mode = targetMode;
+    render();
+    await wait(() => document.querySelector(".note-editor")?.dataset.editorMode === targetMode, `${targetMode} mode`);
+    await wait(() => document.querySelectorAll(".cm-live-list-line").length >= 6, `${targetMode} list layout`);
+    const markers = [...document.querySelectorAll(".cm-live-list-marker")];
+    const expectedMarkers = targetMode === "reading" ? 8 : 6;
+    assert(markers.length === expectedMarkers, `${targetMode}: expected ${expectedMarkers} rendered list markers, got ${markers.length}`);
+    if (targetMode === "live") assert(["1.", "2.", "•", "1."].every((label) => markers.some((marker) => marker.textContent === label)), `ordered and mixed markers did not render: ${markers.map((marker) => marker.textContent)}`);
+    const markerRows = markers.map((marker) => {
+      const markerRect = marker.getBoundingClientRect();
+      const row = marker.closest(".cm-line");
+      const rowRect = row.getBoundingClientRect();
+      const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+      const textRects = [];
+      while (walker.nextNode()) {
+        const textNode = walker.currentNode;
+        if (!textNode.textContent?.trim() || textNode.parentElement?.closest(".cm-live-list-marker")) continue;
+        const range = document.createRange(); range.selectNodeContents(textNode);
+        textRects.push(...[...range.getClientRects()].map((rect) => ({ top: rect.top, left: rect.left })));
+      }
+      const firstText = textRects.sort((a, b) => a.top - b.top || a.left - b.left)[0];
+      const lineHeight = parseFloat(getComputedStyle(row).lineHeight) || 28;
+      assert(firstText && Math.abs(firstText.top - markerRect.top) < lineHeight / 2, `${targetMode}: marker and item text do not share a visual row`);
+      assert(firstText.left >= markerRect.right - 1, `${targetMode}: item text overlaps its marker`);
+      const wrappedRows = new Map();
+      for (const rect of textRects) {
+        const key = Math.round(rect.top);
+        wrappedRows.set(key, Math.min(rect.left, wrappedRows.get(key) ?? Infinity));
+      }
+      const wrappedLineXs = [...wrappedRows.values()];
+      if (wrappedLineXs.length > 1) assert(Math.abs(wrappedLineXs[0] - wrappedLineXs[1]) <= 2, `${targetMode}: wrapped list text is not aligned below its content`);
+      return { marker: marker.textContent, markerTop: markerRect.top, markerOffsetInRow: markerRect.top - rowRect.top, textTop: firstText.top, textLeft: firstText.left, markerRight: markerRect.right, wrappedLineXs, rowHeight: rowRect.height, row: row.className };
+    });
+    for (const marker of markers) assert(marker.closest(".cm-live-list-line"), `${targetMode}: marker is missing its hanging-indent line`);
+    const longText = [...document.querySelectorAll(".cm-line")].find((line) => line.textContent.includes("deliberately narrow pane"));
+    assert(longText && longText.getBoundingClientRect().width <= 460, `${targetMode}: long list item escaped the narrow pane`);
+    const row = markers[0].closest(".cm-line");
+    const markerBox = markers[0].getBoundingClientRect();
+    const lineText = row.textContent.replace(/^\s*/, "");
+    assert(markerBox.height > 0 && lineText.includes("Ordered item"), `${targetMode}: marker detached from its item text`);
+    return { mode: targetMode, markerRows, wrappedHeight: longText.getBoundingClientRect().height, taskCheckboxes: document.querySelectorAll(".cm-reading-task").length };
+  };
+  report.push(await inspect("live"));
+  document.getElementById("result").textContent = "Live Preview alignment passed; testing rich paste";
+  const view = document.querySelector(".cm-content");
+  const transfer = new DataTransfer();
+  transfer.setData("text/plain", "1. fallback\n2. fallback");
+  transfer.setData("text/html", '<div><ol><li><p><strong>Pasted first</strong></p><ul><li>Nested <em>bullet</em> <a href="https://example.org">link</a></li></ul></li><li>Second</li></ol></div>');
+  view.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: transfer }));
+  await wait(() => content.includes("**Pasted first**"), "formatted HTML list paste");
+  document.getElementById("result").textContent = "Rich paste converted; testing Reading Mode";
+  assert(content.includes("  - Nested *bullet* [link](https://example.org)"), `nested HTML list lost structure: ${content}`);
+  report.push({ paste: content });
+  const plainTransfer = new DataTransfer();
+  plainTransfer.setData("text/plain", "-\nDetached plain-text item");
+  view.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: plainTransfer }));
+  await wait(() => content.includes("- Detached plain-text item"), "detached plain-text list marker paste");
+  assert(content.includes("\n- Detached plain-text item"), `plain list paste was not separated from surrounding content: ${content}`);
+  report.push({ plainTextPaste: "- Detached plain-text item" });
+  mode = "reading"; render();
+  await wait(() => document.querySelector(".note-editor")?.dataset.editorMode === "reading", "reading mode");
+  await wait(() => document.querySelectorAll(".cm-reading-task").length === 2, "rendered task checkboxes");
+  document.getElementById("result").textContent = "Task checkboxes rendered";
+  report.push(await inspect("reading"));
+  document.getElementById("result").textContent = JSON.stringify({ ok: true, rendered: true, results: report }, null, 2);
+} catch (error) {
+  document.getElementById("result").textContent = JSON.stringify({ ok: false, rendered: true, results: report, error: String(error), content }, null, 2);
+  throw error;
+}
+</script></body></html>

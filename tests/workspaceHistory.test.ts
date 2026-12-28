@@ -4,9 +4,15 @@ import {
   MAX_RECENTLY_CLOSED,
   closePaneInState,
   closeTabInState,
+  duplicateTabInPane,
+  mapPane,
   matchesReopenShortcut,
+  openResourceInPane,
+  removeResourceFromWorkspace,
   reopenClosedItem,
   reopenClosedPane,
+  restoreClosedTabAt,
+  updateTabViewState,
   type WorkspaceHistoryState,
   type WorkspacePane,
   type WorkspaceSplit,
@@ -318,4 +324,123 @@ test("matchesReopenShortcut recognizes Cmd/Ctrl+Shift+T and Cmd/Ctrl+Shift+W saf
   assert.equal(matchesReopenShortcut({ key: "W", code: "KeyW", metaKey: true, ctrlKey: false, shiftKey: true, altKey: true }), null);
   assert.equal(matchesReopenShortcut({ key: "W", code: "KeyW", metaKey: true, ctrlKey: false, shiftKey: true, altKey: false, repeat: true }), null);
   assert.equal(matchesReopenShortcut({ key: "W", code: "KeyW", metaKey: true, ctrlKey: false, shiftKey: true, altKey: false, isComposing: true }), null);
+});
+
+test("new tabs and Duplicate Tab create distinct PDF instances with independent persisted reading state", () => {
+  const initial: WorkspaceHistoryState = { version: 1, root: createMultiTabPane("pdf-pane"), recentlyClosed: [] };
+  const firstResource = { resourceId: "same-pdf", title: "Paper.pdf", resourceKind: "pdf" as const, viewState: { scrollTop: 140, scrollLeft: 8, pdfPage: 3, zoom: 1.2, zoomMode: "manual" as const } };
+  let state = openResourceInPane(initial, "pdf-pane", "new", firstResource);
+  const first = (state.root as WorkspacePane).tabs.at(-1)!;
+  state = openResourceInPane(state, "pdf-pane", "new", firstResource);
+  const second = (state.root as WorkspacePane).tabs.at(-1)!;
+  assert.notEqual(first.id, second.id);
+  assert.equal(first.resourceId, second.resourceId);
+  const normalOpen = openResourceInPane(state, "pdf-pane", "replace", firstResource);
+  assert.equal((normalOpen.root as WorkspacePane).tabs.length, (state.root as WorkspacePane).tabs.length);
+  assert.equal((normalOpen.root as WorkspacePane).activeTabId, first.id);
+
+  const updatedRoot = mapPane(state.root, "pdf-pane", (pane) => ({
+    ...pane,
+    tabs: pane.tabs.map((tab) => tab.id === second.id ? { ...tab, viewState: { ...tab.viewState, pdfPage: 19, zoom: 1.8 } } : tab),
+  }));
+  state = { ...state, root: updatedRoot };
+  const pane = state.root as WorkspacePane;
+  assert.equal(pane.tabs.find((tab) => tab.id === first.id)?.viewState.pdfPage, 3);
+  assert.equal(pane.tabs.find((tab) => tab.id === second.id)?.viewState.zoom, 1.8);
+
+  state = duplicateTabInPane(state, "pdf-pane", first.id);
+  const duplicate = (state.root as WorkspacePane).tabs.at(-1)!;
+  assert.notEqual(duplicate.id, first.id);
+  assert.deepEqual(duplicate.viewState, first.viewState);
+  assert.deepEqual(JSON.parse(JSON.stringify(state)), state);
+});
+
+test("same PDF can be open in both panes of a split with independent reading state", () => {
+  let state: WorkspaceHistoryState = {
+    version: 1,
+    root: { kind: "split", id: "split", axis: "horizontal", ratio: 0.5,
+      first: { kind: "pane", id: "left", tabs: [], activeTabId: null },
+      second: { kind: "pane", id: "right", tabs: [], activeTabId: null } },
+    recentlyClosed: [],
+  };
+  const resource = { resourceId: "same-pdf", title: "Paper.pdf", resourceKind: "pdf" as const, viewState: { scrollTop: 0, pdfPage: 1, zoom: 1 } };
+  state = openResourceInPane(state, "left", "new", resource);
+  state = openResourceInPane(state, "right", "new", { ...resource, viewState: { ...resource.viewState, pdfPage: 8, zoom: 1.5 } });
+  const root = state.root as WorkspaceSplit;
+  assert.equal((root.first as WorkspacePane).tabs[0].resourceId, (root.second as WorkspacePane).tabs[0].resourceId);
+  assert.notEqual((root.first as WorkspacePane).tabs[0].id, (root.second as WorkspacePane).tabs[0].id);
+  assert.equal((root.second as WorkspacePane).tabs[0].viewState.pdfPage, 8);
+});
+
+test("PDF view state updates by tab instance and survives workspace serialization and close/reopen", () => {
+  let state: WorkspaceHistoryState = {
+    version: 1,
+    root: { kind: "split", id: "split", axis: "horizontal", ratio: 0.5,
+      first: { kind: "pane", id: "left", tabs: [], activeTabId: null },
+      second: { kind: "pane", id: "right", tabs: [], activeTabId: null } },
+    recentlyClosed: [],
+  };
+  const resource = { resourceId: "same-pdf", title: "Paper.pdf", resourceKind: "pdf" as const, viewState: { scrollTop: 0, scrollLeft: 0, pdfPage: 1, zoom: 1, zoomMode: "fit-width" as const } };
+  state = openResourceInPane(state, "left", "new", resource);
+  state = openResourceInPane(state, "right", "new", resource);
+  const split = state.root as WorkspaceSplit;
+  const first = (split.first as WorkspacePane).tabs[0];
+  const second = (split.second as WorkspacePane).tabs[0];
+  state = updateTabViewState(state, first.id, { pdfPage: 4, scrollTop: 812, scrollLeft: 21, zoom: 1.2, zoomMode: "manual" });
+  state = updateTabViewState(state, second.id, { pdfPage: 19, scrollTop: 4830, scrollLeft: 0, zoom: 0.72, zoomMode: "fit-page" });
+  const restored = JSON.parse(JSON.stringify(state)) as WorkspaceHistoryState;
+  const restoredSplit = restored.root as WorkspaceSplit;
+  assert.deepEqual((restoredSplit.first as WorkspacePane).tabs[0].viewState, { ...resource.viewState, pdfPage: 4, scrollTop: 812, scrollLeft: 21, zoom: 1.2, zoomMode: "manual" });
+  assert.deepEqual((restoredSplit.second as WorkspacePane).tabs[0].viewState, { ...resource.viewState, pdfPage: 19, scrollTop: 4830, scrollLeft: 0, zoom: 0.72, zoomMode: "fit-page" });
+  const closed = closeTabInState(restored, "left", first.id);
+  const reopened = reopenClosedItem(closed, "right", alwaysAvailable);
+  assert.deepEqual(((reopened.root as WorkspaceSplit).first as WorkspacePane).tabs[0].viewState, (restoredSplit.first as WorkspacePane).tabs[0].viewState);
+  assert.deepEqual(((reopened.root as WorkspaceSplit).second as WorkspacePane).tabs[0].viewState, (restoredSplit.second as WorkspacePane).tabs[0].viewState);
+});
+
+test("closing and reopening one duplicate preserves it beside the other instance", () => {
+  const resource = { resourceId: "same-note", title: "Notes", resourceKind: "note" as const, viewState: { scrollTop: 54, cursor: 9, selectionAnchor: 4, editorMode: "source" as const } };
+  let state: WorkspaceHistoryState = { version: 1, root: { kind: "pane", id: "pane", tabs: [], activeTabId: null }, recentlyClosed: [] };
+  state = openResourceInPane(state, "pane", "new", resource);
+  state = openResourceInPane(state, "pane", "new", resource);
+  const tabs = (state.root as WorkspacePane).tabs;
+  state = closeTabInState(state, "pane", tabs[1].id);
+  state = restoreClosedTabAt(state, 0, "pane");
+  const restored = (state.root as WorkspacePane).tabs;
+  assert.equal(restored.length, 2);
+  assert.notEqual(restored[0].id, restored[1].id);
+  assert.equal(restored[1].viewState.editorMode, "source");
+  assert.equal(restored[1].viewState.selectionAnchor, 4);
+});
+
+test("duplicate note tabs retain separate selections, scroll axes, and editor modes", () => {
+  const resource = { resourceId: "same-note", title: "Long notes", resourceKind: "note" as const, viewState: { scrollTop: 0, scrollLeft: 0, cursor: 0, selectionAnchor: 0, editorMode: "live" as const } };
+  let state: WorkspaceHistoryState = { version: 1, root: { kind: "pane", id: "pane", tabs: [], activeTabId: null }, recentlyClosed: [] };
+  state = openResourceInPane(state, "pane", "new", resource);
+  state = openResourceInPane(state, "pane", "new", resource);
+  const pane = state.root as WorkspacePane;
+  const [first, second] = pane.tabs;
+  state = updateTabViewState(state, first.id, { scrollTop: 1480, scrollLeft: 16, cursor: 420, selectionAnchor: 390, editorMode: "source" });
+  state = updateTabViewState(state, second.id, { scrollTop: 8240, scrollLeft: 0, cursor: 1290, selectionAnchor: 1290, editorMode: "reading" });
+  const restored = JSON.parse(JSON.stringify(state)) as WorkspaceHistoryState;
+  const restoredTabs = (restored.root as WorkspacePane).tabs;
+  assert.notDeepEqual(restoredTabs[0].viewState, restoredTabs[1].viewState);
+  assert.deepEqual(restoredTabs[0].viewState, { ...resource.viewState, scrollTop: 1480, scrollLeft: 16, cursor: 420, selectionAnchor: 390, editorMode: "source" });
+  assert.deepEqual(restoredTabs[1].viewState, { ...resource.viewState, scrollTop: 8240, scrollLeft: 0, cursor: 1290, selectionAnchor: 1290, editorMode: "reading" });
+});
+
+test("deleting a resource removes every open and recently closed instance", () => {
+  const resource = { resourceId: "same-note", title: "Notes", resourceKind: "note" as const, viewState: { scrollTop: 0 } };
+  let state: WorkspaceHistoryState = { version: 1, root: { kind: "split", id: "split", axis: "vertical", ratio: 0.5,
+    first: { kind: "pane", id: "left", tabs: [], activeTabId: null },
+    second: { kind: "pane", id: "right", tabs: [], activeTabId: null } }, recentlyClosed: [] };
+  state = openResourceInPane(state, "left", "new", resource);
+  state = openResourceInPane(state, "left", "new", resource);
+  state = openResourceInPane(state, "right", "new", resource);
+  const left = state.root as WorkspaceSplit;
+  const closed = closeTabInState(state, "left", (left.first as WorkspacePane).tabs[0].id);
+  const deleted = removeResourceFromWorkspace(closed, "same-note", "note");
+  const visit = (node: WorkspaceSplit | WorkspacePane | null): WorkspacePane[] => !node ? [] : node.kind === "pane" ? [node] : [...visit(node.first), ...visit(node.second)];
+  assert.equal(visit(deleted.root).flatMap((pane) => pane.tabs).length, 0);
+  assert.equal(deleted.recentlyClosed.length, 0);
 });

@@ -38,7 +38,7 @@ export default function AboutSettings() {
           <p>A space for thought.</p>
           <div className="about-version-line">
             <span className="about-meta" data-vellum="about-version">
-              Version {state.currentVersion !== "0.0.0" ? state.currentVersion : "0.9.0"} · GNU GPL-3.0-only
+              Version {state.currentVersion !== "0.0.0" ? state.currentVersion : "0.9.1"} · GNU GPL-3.0-only
             </span>
             <button
               type="button"

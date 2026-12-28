@@ -1,6 +1,6 @@
 [package]
 name = "vellum"
-version = "0.9.0"
+version = "0.9.1"
 description = "A lightweight, offline-first desktop application for studying, document management, and personal knowledge."
 authors = ["Gonçalo Lameira"]
 license = "GPL-3.0-only"
