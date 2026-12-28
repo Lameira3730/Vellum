@@ -5,6 +5,7 @@ import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { documentsRepository } from "./data/documents";
 import { pdfAnnotationsRepository, type PdfAnnotation, type PdfAnnotationColor } from "./data/pdfAnnotations";
 import { annotationRectStyle, relativeSelectionRects } from "./data/pdfAnnotationGeometry";
+import { closeDiagnostic } from "./data/closeDiagnostics.ts";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -309,7 +310,7 @@ export default function PdfViewer({ documentId, title, tabId, active = true, rea
   }, [active, documentId, status]);
 
   useEffect(() => {
-    const flush = () => emitReadingState(true);
+    const flush = () => { emitReadingState(true); closeDiagnostic("PDF state captured", { documentId }); };
     // Capture before the workspace-level unload handler serializes its layout.
     window.addEventListener("pagehide", flush, true);
     window.addEventListener("beforeunload", flush, true);
@@ -320,7 +321,7 @@ export default function PdfViewer({ documentId, title, tabId, active = true, rea
   }, [active, documentId, status]);
 
   useEffect(() => {
-    const flush = () => emitReadingState(true);
+    const flush = () => { emitReadingState(true); closeDiagnostic("PDF state captured", { documentId }); };
     window.addEventListener("vellum:flush-pdf-reading-state", flush);
     return () => window.removeEventListener("vellum:flush-pdf-reading-state", flush);
   }, [active, documentId, status]);

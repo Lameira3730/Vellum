@@ -24,6 +24,7 @@ import { backlinksFor, noteCatalog, parseWikiLinks, resolveWikiLink, selectedWik
 import type { Note } from "./data/notes";
 import NoteContextMenu, { type NoteMenuKind } from "./NoteContextMenu";
 import { clearFormattingEdit, formattingState, inlineFormatEdit, linePrefixEdit, parseVellumSpans, resetDefaultEdit, type InlineFormat, type VellumSpan } from "./data/editorFormatting";
+import { closeDiagnostic } from "./data/closeDiagnostics.ts";
 import { captureContextSelection, contextMenuSelection, type CapturedContextSelection } from "./data/contextSelection";
 import { useEditorPreferences, type EditorMode } from "./data/editorPreferences";
 import { noteImageCache, type NoteImageLease } from "./data/noteImageCache";
@@ -694,7 +695,7 @@ export default function NoteEditor({ noteId, spaceId, paneId, tabId, title, cont
   }, [active]);
 
   useEffect(() => {
-    const flush = () => { if (activeRef.current) captureViewState(true); };
+    const flush = () => { if (activeRef.current) { captureViewState(true); closeDiagnostic("editor state captured"); } };
     window.addEventListener("vellum:flush-note-view-state", flush);
     return () => window.removeEventListener("vellum:flush-note-view-state", flush);
   }, [captureViewState]);

@@ -1,4 +1,5 @@
 import type { FlushPermit } from "./snapshotPreparation.ts";
+import { closeDiagnostic } from "./closeDiagnostics.ts";
 
 export type PendingNote = { id: string; content: string; revision: number };
 type SaveResult = { updatedAt: number; content: string };
@@ -73,10 +74,12 @@ export class PendingNoteBuffer {
   }
 
   async flush(permit: FlushPermit): Promise<void> {
+    closeDiagnostic("pending note flush started", { pending: this.pending.size });
     for (let attempt = 0; this.pending.size && attempt < 8; attempt += 1) {
       const entries = [...this.pending.keys()];
       await Promise.all(entries.map((id) => this.save(id, permit)));
     }
     if (this.pending.size) throw new Error("Notes kept changing during snapshot preparation.");
+    closeDiagnostic("pending note flush completed", { pending: this.pending.size });
   }
 }

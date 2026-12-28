@@ -52,6 +52,15 @@ use note_templates::NoteTemplate;
 #[derive(Default)]
 struct ExportControls(Mutex<HashMap<String, Arc<AtomicBool>>>);
 
+#[derive(Default)]
+struct QuitControls(AtomicBool);
+
+#[tauri::command]
+fn confirm_application_quit(app: tauri::AppHandle) {
+    app.state::<QuitControls>().0.store(true, std::sync::atomic::Ordering::Release);
+    app.exit(0);
+}
+
 #[tauri::command]
 fn preflight_space_export(
     repository: State<'_, Repository>,
@@ -1064,6 +1073,7 @@ pub fn run() {
             space_import::recover(&repository)?;
             library_control.mark_initialized()?;
             app.manage(writer_gate);
+            app.manage(QuitControls::default());
             app.manage(library_control);
             app.manage(library_root);
             app.manage(repository);
@@ -1217,8 +1227,38 @@ pub fn run() {
             due_reminders,
             mark_reminder_delivered,
             reschedule_task_relative_reminders,
-            list_calendar_feed
+            list_calendar_feed,
+            confirm_application_quit
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|_app, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::ExitRequested { api, .. } = &event {
+                let approved = _app
+                    .state::<QuitControls>()
+                    .0
+                    .swap(false, std::sync::atomic::Ordering::AcqRel);
+                if !approved {
+                    api.prevent_exit();
+                    let _ = _app.emit("vellum://quit-requested", ());
+                }
+            }
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = &event {
+                if let Some(window) = _app.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+            }
+            #[cfg(debug_assertions)]
+            if let tauri::RunEvent::WindowEvent {
+                label,
+                event: tauri::WindowEvent::Destroyed,
+                ..
+            } = event
+            {
+                eprintln!("[vellum-close] native window destroyed: {label}");
+            }
+        });
 }

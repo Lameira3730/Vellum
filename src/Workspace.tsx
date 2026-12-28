@@ -7,6 +7,7 @@ import { beginResizeInteraction } from "./resizeInteraction";
 import type { Note } from "./data/notes";
 import { notesRepository, pendingNotes } from "./data/notes";
 import { documentsRepository, type ManagedDocument } from "./data/documents";
+import { closeDiagnostic } from "./data/closeDiagnostics.ts";
 import { classifyImportPaths } from "./data/importTypes";
 import type { PersistentSpace } from "./data/spaces";
 import { createEmptyWorkspaceState, createEmptyWorkspaceStateJson, workspaceRepository, type WorkspaceRecord } from "./data/workspace";
@@ -174,7 +175,10 @@ export default function Workspace({ workspaceId, space, leave, switchWorkspace, 
         window.dispatchEvent(new Event("vellum:flush-note-view-state"));
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
         const id = activeWorkspaceIdRef.current;
-        if (loadedRef.current && id) await persistWorkspace(id, workspaceRef.current, event.detail.permit);
+        if (loadedRef.current && id) {
+          await persistWorkspace(id, workspaceRef.current, event.detail.permit);
+          closeDiagnostic("workspace persistence completed", { workspaceId: id });
+        }
       })());
     };
     window.addEventListener("vellum:flush-space-export", flushForExport);

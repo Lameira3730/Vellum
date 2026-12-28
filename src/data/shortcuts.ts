@@ -34,7 +34,7 @@ export const SHORTCUT_COMMANDS: ShortcutCommand[] = [
   { id: "resource.rename", name: "Rename Selected Resource", category: "Workspace", contexts: ["global", "workspace"], macos: { key: "F2" }, windows: { key: "F2" }, other: { key: "F2" } },
   { id: "workspace.replace", name: "Replace Active Tab", category: "Workspace", contexts: ["workspace"], macos: primary("o"), windows: primary("o"), other: primary("o") },
   { id: "workspace.new-tab", name: "New Tab", category: "Workspace", contexts: ["workspace"], macos: primary("t"), windows: primary("t"), other: primary("t") },
-  { id: "workspace.close-tab", name: "Close Tab", category: "Workspace", contexts: ["workspace"], macos: primary("w"), windows: primary("w"), other: primary("w") },
+  { id: "workspace.close-tab", name: "Close Tab", category: "Workspace", contexts: ["workspace"], macos: primary("Backspace"), windows: primary("w"), other: primary("w") },
   { id: "workspace.next-tab", name: "Next Tab", category: "Workspace", contexts: ["workspace"], macos: { key: "Tab", ctrl: true }, windows: { key: "Tab", ctrl: true }, other: { key: "Tab", ctrl: true } },
   { id: "workspace.previous-tab", name: "Previous Tab", category: "Workspace", contexts: ["workspace"], macos: { key: "Tab", ctrl: true, shift: true }, windows: { key: "Tab", ctrl: true, shift: true }, other: { key: "Tab", ctrl: true, shift: true } },
   { id: "workspace.split-right", name: "Split Pane Right", category: "Workspace", contexts: ["workspace"], macos: null, windows: null, other: null },

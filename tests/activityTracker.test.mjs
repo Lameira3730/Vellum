@@ -264,3 +264,33 @@ test('admitted tracker operation completes its second write while snapshot admis
   assert.deepEqual(order, ['first', 'second', 'snapshot', 'deferred']);
   await assert.rejects(coordinator.runMutation(async () => {}, operationPermit), /Invalid snapshot flush permit/);
 });
+
+test('shutdown acquires its tracker writer after snapshot fences are released', async () => {
+  const { SnapshotPreparationCoordinator } = await import('../src/data/snapshotPreparation.ts');
+  const coordinator = new SnapshotPreparationCoordinator();
+  const operations = [];
+  const repositoryForPermit = (permit) => {
+    const write = (name, value) => coordinator.runMutation(async () => { operations.push([name, value]); }, permit);
+    return {
+      recoverInterrupted: () => write('recover'),
+      getPreferences: async () => ({ version: 1, trackingEnabled: true, idleDetectionEnabled: false, idleThresholdMinutes: 5 }),
+      savePreferences: () => write('preferences'),
+      create: async (input) => { await write('create'); return { ...input, id: 'shutdown-session', createdAt: 1, updatedAt: 1 }; },
+      startSegment: () => write('start-segment'),
+      checkpointSegment: () => write('checkpoint-segment'),
+      closeSegment: () => write('close-segment'),
+      update: async (id, input) => { await write('update'); return { ...input, id, createdAt: 1, updatedAt: 1 }; },
+      complete: async (id) => { await write('complete'); return { id }; },
+      remove: () => write('remove'),
+    };
+  };
+  const clock = { monotonicNow: () => 0, unixNow: () => 10, every: () => 1, cancel: () => {} };
+  const tracker = new ActivityTracker(repositoryForPermit({}), clock, { coordinator, repositoryForPermit });
+  await tracker.start();
+  await tracker.setContext('space', true);
+  coordinator.register(async (permit) => tracker.checkpointForSnapshot(repositoryForPermit(permit)));
+  await coordinator.prepare(async () => { operations.push(['snapshot']); });
+  await tracker.shutdown();
+  assert.ok(operations.findIndex(([name]) => name === 'snapshot') < operations.findIndex(([name]) => name === 'complete'));
+  assert.equal(operations.filter(([name]) => name === 'complete').length, 1);
+});

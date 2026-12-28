@@ -1,3 +1,5 @@
+import { closeDiagnostic } from "./closeDiagnostics.ts";
+
 type Release = () => void;
 export type FlushPermit = object;
 export type TrackerOperationPermit = object;
@@ -26,11 +28,15 @@ export class SnapshotPreparationCoordinator {
 
   runMutation<T>(operation: () => Promise<T>, permit?: FlushPermit | TrackerOperationPermit): Promise<T> {
     if (permit && permit !== this.flushPermit && !this.trackerPermits.has(permit)) return Promise.reject(new Error("Invalid snapshot flush permit."));
-    if (this.frozen && !permit) return new Promise<T>((resolve, reject) => {
-      this.deferred.push(() => { this.runMutation(operation).then(resolve, reject); });
-    });
+    if (this.frozen && !permit) {
+      closeDiagnostic("persistence writer waiting for snapshot fence release", { pending: this.pending.size });
+      return new Promise<T>((resolve, reject) => {
+        this.deferred.push(() => { this.runMutation(operation).then(resolve, reject); });
+      });
+    }
     let write: Promise<T>;
     try { write = Promise.resolve(operation()); } catch (error) { return Promise.reject(error); }
+    closeDiagnostic("persistence writer gate acquired", { pending: this.pending.size + 1 });
     this.pending.add(write);
     void write.then(() => this.pending.delete(write), () => this.pending.delete(write));
     return write;
@@ -39,16 +45,19 @@ export class SnapshotPreparationCoordinator {
   isTrackerPermit(permit: object): boolean { return this.trackerPermits.has(permit); }
 
   runTrackerOperation<T>(operation: (permit: TrackerOperationPermit) => Promise<T>): Promise<T> {
+    closeDiagnostic("tracker writer requested");
     return this.runMutation(async () => {
+      closeDiagnostic("tracker writer gate acquired");
       const permit: TrackerOperationPermit = {};
       this.trackerPermits.add(permit);
       try { return await operation(permit); }
-      finally { this.trackerPermits.delete(permit); }
+      finally { this.trackerPermits.delete(permit); closeDiagnostic("tracker writer released"); }
     });
   }
 
   async prepare<T>(operation: () => Promise<T>, signal?: AbortSignal, beforeRelease?: () => Promise<void>): Promise<T> {
     if (this.active) throw new Error("Snapshot preparation is already in progress.");
+    closeDiagnostic("snapshot preparation started", { pending: this.pending.size, participants: this.participants.size });
     this.active = true;
     this.frozen = true;
     const permit: FlushPermit = {};
@@ -87,6 +96,7 @@ export class SnapshotPreparationCoordinator {
           this.frozen = false;
           this.active = false;
           for (const resume of this.deferred.splice(0)) resume();
+          closeDiagnostic("persistence fences released", { pending: this.pending.size });
         }
       }
     }

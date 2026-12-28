@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { OverlayPortal } from "./OverlayPortal";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { listen } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { Archive, ArrowLeft, Bell, CalendarDays, ChartNoAxesColumnIncreasing, Check, ChevronDown, ChevronRight, EllipsisVertical, Folder, FolderOpen, HardDrive, House, Info, Keyboard, Layers, Library, Moon, MoreHorizontal, PanelLeft, Palette, Pencil, Plus, RefreshCw, Search, Settings, SlidersHorizontal, Sun, Target, Type, X, Play } from "lucide-react";
 import { spacesRepository, type PersistentSpace } from "./data/spaces";
@@ -32,6 +33,8 @@ import UpdateModal from "./UpdateModal";
 import AboutSettings from "./AboutSettings";
 import { updateService } from "./data/updater";
 import { invoke } from "./data/persistenceInvoke.ts";
+import { closeDiagnostic } from "./data/closeDiagnostics.ts";
+import { isMacApplicationQuitShortcut, isMacWindowCloseShortcut, nativeCloseAction, type CloseAction } from "./data/windowLifecycle.ts";
 import PdfViewer from "./PdfViewer";
 import InlineResourceRename from "./InlineResourceRename";
 import Workspace from "./Workspace";
@@ -86,6 +89,10 @@ export default function App() {
   const [snippetPreviewValues, setSnippetPreviewValues] = useState<ParameterValues | null>(null);
   const cssSnippetPreferenceWrite = useRef<Promise<void>>(Promise.resolve());
   const activityTrackerRef = useRef<ActivityTracker | null>(null);
+  const closeLifecycleRef = useRef<Promise<void> | null>(null);
+  const allowNativeCloseRef = useRef(false);
+  const pendingQuitRef = useRef(false);
+  const requestCloseRef = useRef<(action: CloseAction) => Promise<void>>(async () => undefined);
   if (!activityTrackerRef.current) activityTrackerRef.current = new ActivityTracker(studySessionsRepository, undefined, { coordinator: snapshotPreparation, repositoryForPermit: createStudySessionsRepository });
   const activityTracker = activityTrackerRef.current;
   useEffect(() => snapshotPreparation.register(async () => {
@@ -324,34 +331,94 @@ export default function App() {
     document.addEventListener("visibilitychange", handleVisibility);
     let unlistenFocus: (() => void) | null = null;
     let unlistenClose: (() => void) | null = null;
+    let unlistenQuit: (() => void) | null = null;
     let focusEventVersion = 0;
-    let closeAfterTracking = false;
+    const requestClose = (action: CloseAction): Promise<void> => {
+      if (action === "quit") pendingQuitRef.current = true;
+      if (closeLifecycleRef.current) {
+        closeDiagnostic("shutdown guard already held", { action, quitRequested: pendingQuitRef.current });
+        return closeLifecycleRef.current;
+      }
+      closeDiagnostic("shutdown guard acquired", { action });
+      let completed = false;
+      const lifecycle = (async () => {
+        try {
+          closeDiagnostic("snapshot preparation requested", { action });
+          await snapshotPreparation.prepare(async () => {
+            const pending: Promise<unknown>[] = [];
+            closeDiagnostic("persistence participants flushing notes, workspace, PDF, and editor state");
+            window.dispatchEvent(new CustomEvent("vellum:flush-space-export", {
+              detail: { allSpaces: true, waitUntil: (promise: Promise<unknown>) => pending.push(promise) },
+            }));
+            const results = await Promise.allSettled(pending);
+            const failure = results.find((result): result is PromiseRejectedResult => result.status === "rejected");
+            if (failure) throw failure.reason;
+            closeDiagnostic("workspace persistence and PDF/editor state capture completed");
+          });
+          closeDiagnostic("snapshot preparation completed");
+          if (platform === "macos" && !pendingQuitRef.current) {
+            await tracker.setFocused(false);
+            closeDiagnostic("macOS close pauses study tracking and hides the main window");
+            await currentWindow.hide();
+            closeDiagnostic("macOS main window hidden; application remains running");
+            if (!pendingQuitRef.current) { completed = true; return; }
+          }
+          closeDiagnostic("ActivityTracker shutdown started");
+          await tracker.shutdown();
+          closeDiagnostic("ActivityTracker shutdown completed");
+          if (platform === "macos") {
+            closeDiagnostic("requesting coordinated application quit");
+            await invoke<void>("confirm_application_quit");
+            closeDiagnostic("coordinated application quit accepted");
+          } else {
+            allowNativeCloseRef.current = true;
+            closeDiagnostic("programmatic window.close called");
+            await currentWindow.close();
+            closeDiagnostic("programmatic window.close resolved");
+          }
+          completed = true;
+        } catch (reason) {
+          allowNativeCloseRef.current = false;
+          pendingQuitRef.current = false;
+          closeDiagnostic("shutdown failed", message(reason));
+          setError("Could not safely close Vellum: " + message(reason));
+          if (platform === "macos") await tracker.setFocused(!document.hidden && document.hasFocus()).catch(() => undefined);
+        } finally {
+          if (!completed) pendingQuitRef.current = false;
+          closeLifecycleRef.current = null;
+          closeDiagnostic("shutdown guard released", { completed });
+        }
+      })();
+      closeLifecycleRef.current = lifecycle;
+      return lifecycle;
+    };
+    requestCloseRef.current = requestClose;
     void currentWindow.onFocusChanged(async ({ payload: focused }) => {
       const version = ++focusEventVersion;
       const minimized = focused ? await currentWindow.isMinimized().catch(() => false) : false;
       if (version === focusEventVersion) updateFocus(focused && !minimized);
     }).then((unlisten) => { if (active) unlistenFocus = unlisten; else unlisten(); }).catch(() => undefined);
     void currentWindow.onCloseRequested(async (event) => {
-      if (closeAfterTracking) return;
+      closeDiagnostic("native CloseRequested event received", { allowNativeClose: allowNativeCloseRef.current, shutdownInProgress: !!closeLifecycleRef.current });
+      if (allowNativeCloseRef.current) { closeDiagnostic("subsequent CloseRequested permitted"); return; }
       event.preventDefault();
-      await tracker.shutdown().catch(() => undefined);
-      closeAfterTracking = true;
-      await currentWindow.close();
+      closeDiagnostic("preventDefault called");
+      await requestClose(nativeCloseAction(platform));
     }).then((unlisten) => { if (active) unlistenClose = unlisten; else unlisten(); }).catch(() => undefined);
-    const handleBeforeUnload = () => { void tracker.shutdown(); };
+    void listen("vellum://quit-requested", () => { void requestClose("quit"); }).then((unlisten) => { if (active) unlistenQuit = unlisten; else unlisten(); }).catch((reason) => setError("Could not listen for application quit: " + message(reason)));
     const handleInteraction = () => tracker.recordInteraction();
     const activityEvents: Array<keyof WindowEventMap> = ["keydown", "pointerdown", "pointermove", "pointerup", "wheel", "touchstart"];
     for (const eventName of activityEvents) window.addEventListener(eventName, handleInteraction, { capture: true, passive: true });
-    window.addEventListener("beforeunload", handleBeforeUnload);
     return () => {
       active = false;
       window.removeEventListener("blur", handleBlur);
       window.removeEventListener("focus", handleVisibility);
       document.removeEventListener("visibilitychange", handleVisibility);
-      window.removeEventListener("beforeunload", handleBeforeUnload);
       for (const eventName of activityEvents) window.removeEventListener(eventName, handleInteraction, { capture: true });
       unlistenFocus?.();
       unlistenClose?.();
+      unlistenQuit?.();
+      if (requestCloseRef.current === requestClose) requestCloseRef.current = async () => undefined;
     };
   }, [activityTracker]);
   useEffect(() => {
@@ -483,6 +550,18 @@ export default function App() {
   }, []);
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
+      if (isMacWindowCloseShortcut(platform, event)) {
+        event.preventDefault();
+        event.stopPropagation();
+        void requestCloseRef.current("hide");
+        return;
+      }
+      if (isMacApplicationQuitShortcut(platform, event)) {
+        event.preventDefault();
+        event.stopPropagation();
+        void requestCloseRef.current("quit");
+        return;
+      }
       if (settingsOpen) return;
       if (event.isComposing || event.key === "Process" || event.key === "Dead" || event.repeat) return;
       const target = event.target as HTMLElement | null;

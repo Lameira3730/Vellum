@@ -1,4 +1,5 @@
 import type { SnapshotPreparationCoordinator, TrackerOperationPermit } from "./snapshotPreparation.ts";
+import { closeDiagnostic } from "./closeDiagnostics.ts";
 import type { ActivityTrackingPreferences, StudySession, StudySessionInput, studySessionsRepository } from "./studySessions.ts";
 
 type SessionRepository = Pick<typeof studySessionsRepository, "create" | "update" | "complete" | "remove" | "recoverInterrupted" | "getPreferences" | "savePreferences" | "startSegment" | "checkpointSegment" | "closeSegment">;
@@ -174,11 +175,13 @@ export class ActivityTracker {
   }
 
   async shutdown(): Promise<void> {
+    closeDiagnostic("ActivityTracker.shutdown entered", { alreadyStopping: this.stopping });
     if (this.stopping) return this.pending;
     this.stopping = true;
     if (this.timer !== null) { this.clock.cancel(this.timer); this.timer = null; }
     this.revision += 1;
     await this.enqueue(() => this.finish());
+    closeDiagnostic("ActivityTracker.shutdown operation drained");
   }
 
   private async savePreferences(): Promise<void> {
