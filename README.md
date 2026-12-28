@@ -4,7 +4,7 @@
 
 Vellum is a free, open-source, offline-first desktop application for studying, academic organization, document management, and personal knowledge. Built with **Rust**, **Tauri 2**, **React**, **TypeScript**, **Vite**, and **SQLite**, Vellum keeps all user data on your device with no accounts, no cloud sync, no telemetry, and no external network services required at runtime.
 
-> **Current release:** `v0.9.1` beta. Download the macOS DMG or Windows installer from [GitHub Releases](https://github.com/Lameira3730/vellum/releases) when the release is published. Windows x86 packages are also provided for compatibility; Windows runtime validation remains in progress.
+> **Prepared release:** `v0.9.2`. The macOS DMG and Windows installers will be available from [GitHub Releases](https://github.com/Lameira3730/vellum/releases) when published. Windows x86 packages are provided for compatibility; Windows x64 is the supported Windows target.
 
 ## Features
 

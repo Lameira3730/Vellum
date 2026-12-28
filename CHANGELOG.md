@@ -4,6 +4,29 @@ All notable changes to Vellum will be documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Vellum follows [Semantic Versioning](https://semver.org/).
 
+## [0.9.2] — 2026-12-28
+
+Vellum 0.9.2 fixes native window closing and makes shutdown behavior consistent with each platform.
+
+### Fixed
+- On macOS, the close button and `Command+W` hide the main window without quitting Vellum. Dock activation restores the existing window and workspace; `Command+Q` quits after coordinated persistence completes.
+- Pause study tracking while the macOS window is hidden while keeping reminders and notifications available.
+- On Windows, the close button and `Alt+F4` complete coordinated persistence before terminating the application.
+- Prevented pending note edits, workspace layouts, and document reading state from being lost during close and quit.
+
+### Platform compatibility
+- Release packages target macOS Apple Silicon and Intel, and Windows x64 and x86. Windows x86 packages are compatibility builds; Vellum's supported Windows target remains x64.
+- macOS release packages use ad-hoc signing and are not notarized. Windows installers are not Authenticode-signed. Gatekeeper or SmartScreen warnings may appear.
+
+### Installation and updates
+- Install the macOS DMG or Windows NSIS installer from the [GitHub release](https://github.com/Lameira3730/vellum/releases). Windows ZIP downloads contain the corresponding installer and are not portable applications.
+- Existing installations can check under **Settings → About → Check for updates**. Core Vellum features remain available offline; update checks require an internet connection.
+
+### Known beta limitations
+- Full-library backup and restore remain macOS-only.
+- Operating-system signing and notarization are not configured. Tauri updater artifacts use the existing minisign signing setup.
+- The frontend bundle still exceeds Vite's 500 kB chunk warning threshold.
+
 ## [0.9.1] — 2026-12-28 (Beta)
 
 Vellum 0.9.1 is an incremental update focused on safer library actions, reliable workspace state, and more consistent editing across macOS and Windows.

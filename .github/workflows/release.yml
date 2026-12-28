@@ -98,29 +98,13 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: Vellum ${{ github.ref_name }}
           releaseBody: |
-            Vellum 0.9.1 is an incremental beta update focused on safer library actions, reliable workspace state, and more consistent editing across macOS and Windows.
+            Vellum 0.9.2 fixes native window closing and coordinates persistence with each platform's window lifecycle.
 
-            ## Improvements
-            - Safer note and document removal preserves shared managed files and never deletes externally referenced originals.
-            - More consistent typography and controls, improved desktop sidebar and workspace resizing, and nested modal focus management.
-            - Independent state for duplicate note and PDF tab instances, including scroll position, cursor, selection, editor mode, PDF page, zoom, and reading mode.
-            - More reliable internal and native drag handling, improved Markdown list indentation and rich-text list paste, and contextual Live Preview syntax for all six heading levels and other formatted content.
-            - Maximized panes now fill the available Workspace area and restore the original nested split layout.
+            On macOS, the close button and Command+W hide the main window while Vellum continues running. Clicking the Dock icon restores the existing window and workspace. Command+Q quits after pending notes, workspace state, and reading state are persisted. Study tracking pauses while the window is hidden; reminders and notifications remain available.
 
-            ## Bug fixes
-            - Prevented pending note writes and shared document associations from being lost during deletion.
-            - Corrected wrapped list alignment, note scroll restoration, PDF resize state, and editor state restoration across tab changes.
-            - Prevented duplicate image insertion when a desktop file drop is delivered through both native and WebView paths.
-            - Hidden workspace panes no longer intercept pointer input.
+            On Windows, the close button and Alt+F4 persist pending work before terminating the application.
 
-            ## Platform compatibility
-            Release packages target macOS Apple Silicon and Intel, and Windows x64 and x86. Windows x86 packages are compatibility builds; the supported Windows target remains x64. Windows runtime verification is still pending.
-
-            ## Installation and updates
-            Install the macOS DMG or Windows NSIS installer from this release. Windows ZIP downloads contain the matching installer and are not portable applications. Existing installations can check under **Settings → About → Check for updates**; automatic startup checks are enabled by default and can be changed there. Core features remain available offline, while update checks require an internet connection.
-
-            ## Known beta limitations
-            macOS builds are not notarized and Windows installers are not Authenticode-signed, so Gatekeeper or SmartScreen warnings may appear. Full-library backup and restore remain macOS-only. Windows interactive runtime and installer verification are pending. The frontend bundle still exceeds Vite's 500 kB chunk warning threshold.
+            Packages are provided for macOS Apple Silicon and Intel, and Windows x64 and x86. Windows x86 packages are compatibility builds; Windows ZIP downloads contain the matching NSIS installer and are not portable applications. macOS packages are not notarized and Windows installers are not Authenticode-signed, so operating-system security prompts may appear.
           releaseDraft: true
           prerelease: false
           includeUpdaterJson: true
@@ -143,7 +127,7 @@ jobs:
     needs: build-and-release
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

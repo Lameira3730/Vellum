@@ -4,7 +4,7 @@ Vellum uses this repository (`Lameira3730/vellum`) for source code, community co
 
 ## Required GitHub Repository Settings & Secrets
 
-- **Repository permissions:** GitHub Actions uses `contents: read` for CI (`.github/workflows/ci.yml`) and `contents: write` only for the tag-triggered release pipeline (`.github/workflows/release.yml`).
+- **Repository permissions:** GitHub Actions uses `contents: read` for CI (`.github/workflows/ci.yml`). The tag-triggered release pipeline uses `contents: write` to create the draft and publish assets; its draft-verification job also requires `contents: write` so it can download unpublished release assets.
 - **Required secrets (names only — never commit or print values):**
   - `TAURI_SIGNING_PRIVATE_KEY`
   - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
@@ -33,7 +33,7 @@ npm run tauri build -- --bundles app   # Unsigned local bundle (no signing key n
 ## Cutting a Release
 
 1. **Prepare versions (release commit only)**
-   Keep versions strictly synchronized across:
+   Keep versions strictly synchronized across (v0.9.2):
    - `package.json` (`version`)
    - `package-lock.json` (`version` and `packages[""].version`)
    - `src-tauri/Cargo.toml` (`version`)
@@ -54,7 +54,7 @@ npm run tauri build -- --bundles app   # Unsigned local bundle (no signing key n
    - Builds `aarch64-apple-darwin` and `x86_64-apple-darwin` (DMG + signed updater artifacts), plus `x86_64-pc-windows-msvc` and `i686-pc-windows-msvc` (NSIS + signed updater artifacts), using `tauri-apps/tauri-action` pinned to an immutable commit SHA.
    - Packages a matching Windows x64 and x86 ZIP, each containing its NSIS installer.
    - Uploads artifacts, `.sig` files, and the merged `latest.json` into a **draft** GitHub Release (`prerelease: false` so `releases/latest/download/latest.json` resolves correctly).
-   - Downloads `latest.json` and verifies version, all four updater targets (`darwin-aarch64`, `darwin-x86_64`, `windows-x86_64`, and `windows-i686`), HTTPS URLs, non-empty signatures, and uploaded assets (`verify-release-manifest`).
+   - Downloads `latest.json` and verifies version, all four updater targets (`darwin-aarch64`, `darwin-x86_64`, `windows-x86_64`, and `windows-i686`), case-insensitive GitHub owner/repository path matching, exact HTTPS host/tag/asset names, non-empty signatures, both macOS DMGs, Windows x64/x86 installers, and both Windows installer ZIPs (`verify-release-manifest`).
 3. **Inspect workflow results & verify the draft release**
    - Confirm all four matrix jobs and `verify-release-manifest` succeeded in GitHub Actions.
    - Inspect the draft release assets: both macOS DMGs, Windows x64 and x86 NSIS installers and ZIPs, updater archives, `.sig` files, and `latest.json`.
