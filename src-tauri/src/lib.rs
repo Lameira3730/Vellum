@@ -902,6 +902,10 @@ fn save_note(
     repository.save_note(id, content)
 }
 #[tauri::command]
+fn remove_resource_from_space(repository: State<'_, Repository>, kind: String, id: String, space_id: String) -> Result<(), String> { repository.remove_resource_from_space(kind, id, space_id) }
+#[tauri::command]
+fn delete_resource_from_library(repository: State<'_, Repository>, kind: String, id: String) -> Result<(), String> { repository.delete_resource_from_library(kind, id) }
+#[tauri::command]
 fn rename_note(
     repository: State<'_, Repository>,
     id: String,
@@ -1176,6 +1180,8 @@ pub fn run() {
             update_pdf_annotation,
             delete_pdf_annotation,
             save_note,
+            remove_resource_from_space,
+            delete_resource_from_library,
             rename_note,
             list_tasks,
             get_task,

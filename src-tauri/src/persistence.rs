@@ -1756,6 +1756,64 @@ impl Repository {
             updated_at,
         })
     }
+
+    /// Remove one Space association, or delete a resource from the whole library.
+    /// Files are first moved to a same-directory staging name, so database failures can
+    /// restore them without risking partial content loss.
+    pub fn remove_resource_from_space(&self, kind: String, id: String, space_id: String) -> Result<(), String> {
+        self.delete_resource(kind, id, Some(space_id))
+    }
+
+    pub fn delete_resource_from_library(&self, kind: String, id: String) -> Result<(), String> {
+        self.delete_resource(kind, id, None)
+    }
+
+    fn delete_resource(&self, kind: String, id: String, space_id: Option<String>) -> Result<(), String> {
+        let _permit = self.write_permit()?;
+        if kind != "note" && kind != "document" { return Err("Unsupported resource kind.".into()); }
+        let mut connection = self.connection()?;
+        let row: Option<(String, Option<String>, String)> = connection.query_row(
+            "SELECT storage_mode, relative_path, kind FROM documents WHERE id=?1", params![id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        ).optional().map_err(database_error)?;
+        let (storage_mode, relative, actual_kind) = row.ok_or("Resource not found.")?;
+        if actual_kind != kind { return Err("Resource kind does not match.".into()); }
+        let path = if storage_mode == "managed" { relative.map(|value| {
+            let portable = if kind == "note" { value.strip_prefix("notes/").unwrap_or(value.as_str()) } else { value.as_str() };
+            if portable.is_empty() || Path::new(portable).components().count() != 1 || !Path::new(portable).components().all(|part| matches!(part, std::path::Component::Normal(_))) { return Err("Managed resource path is invalid; deletion was cancelled.".to_string()); }
+            let root = if kind == "note" { self.notes_path() } else { self.documents_path() };
+            Ok(root.join(portable))
+        }).transpose()? } else { None };
+        let tx = connection.transaction().map_err(database_error)?;
+        if let Some(space) = &space_id {
+            if tx.execute("DELETE FROM space_documents WHERE document_id=?1 AND space_id=?2", params![id, space]).map_err(database_error)? == 0 { return Err("Resource is not in this Space.".into()); }
+        } else {
+            tx.execute("DELETE FROM space_documents WHERE document_id=?1", params![id]).map_err(database_error)?;
+        }
+        let remaining: i64 = tx.query_row("SELECT COUNT(*) FROM space_documents WHERE document_id=?1", params![id], |r| r.get(0)).map_err(database_error)?;
+        let delete_record = space_id.is_none() || remaining == 0;
+        let mut staged = None;
+        if delete_record {
+            if let Some(path) = path.filter(|_| storage_mode == "managed") {
+                if path.exists() {
+                    let stage = path.with_file_name(format!(".vellum-delete-{}", Uuid::new_v4()));
+                    fs::rename(&path, &stage).map_err(|e| format!("Unable to stage resource file for deletion: {e}"))?;
+                    staged = Some((path, stage));
+                }
+            }
+            if let Err(error) = tx.execute("DELETE FROM documents WHERE id=?1", params![id]).map_err(database_error) {
+                if let Some((original, stage)) = staged { let _ = fs::rename(stage, original); }
+                return Err(error);
+            }
+        }
+        if let Err(error) = tx.commit().map_err(database_error) {
+            if let Some((original, stage)) = staged { let _ = fs::rename(stage, original); }
+            return Err(error);
+        }
+        if let Some((_, stage)) = staged { let _ = fs::remove_file(stage); }
+        Ok(())
+    }
+
     pub fn rename_note(&self, id: String, title: String) -> Result<Note, String> {
         let _permit = self.write_permit()?;
         let title = validated_note_title(title)?;
@@ -3854,6 +3912,67 @@ mod tests {
     fn repository() -> Repository {
         let path = std::env::temp_dir().join(format!("vellum-test-{}.sqlite3", Uuid::new_v4()));
         Repository::for_path(path).expect("repository")
+    }
+
+    #[test]
+    fn deletion_removes_note_and_managed_file_and_survives_reopen() {
+        let repository = repository();
+        let space = repository.create_space("Delete note".into()).unwrap();
+        let note = repository.create_note(space.id.clone(), "Remove me".into()).unwrap();
+        let path = repository.notes_path().join(format!("{}.md", note.id));
+        repository.save_note(note.id.clone(), "body".into()).unwrap();
+        repository.delete_resource_from_library("note".into(), note.id.clone()).unwrap();
+        assert!(repository.list_notes(space.id.clone()).unwrap().is_empty());
+        assert!(!path.exists());
+        assert!(repository.delete_resource_from_library("note".into(), note.id).is_err());
+        assert!(Repository::for_path(repository.database_path.clone()).unwrap().list_notes(space.id).unwrap().is_empty());
+    }
+
+    #[test]
+    fn removing_shared_document_from_one_space_preserves_other_association_and_file() {
+        let repository = repository();
+        let first = repository.create_space("First".into()).unwrap();
+        let second = repository.create_space("Second".into()).unwrap();
+        let source = std::env::temp_dir().join(format!("vellum-delete-{}.pdf", Uuid::new_v4()));
+        fs::write(&source, b"%PDF-test-content").unwrap();
+        let document = repository.import_documents(first.id.clone(), vec![source.to_string_lossy().into_owned()]).unwrap().remove(0);
+        repository.import_documents(second.id.clone(), vec![source.to_string_lossy().into_owned()]).unwrap();
+        let path = repository.managed_document_path(document.id.clone()).unwrap();
+        repository.remove_resource_from_space("document".into(), document.id.clone(), first.id.clone()).unwrap();
+        assert!(repository.list_documents(first.id).unwrap().is_empty());
+        assert_eq!(repository.list_documents(second.id).unwrap().len(), 1);
+        assert!(path.exists());
+        let _ = fs::remove_file(source);
+    }
+
+    #[test]
+    fn deleting_referenced_document_never_removes_external_file() {
+        let repository = repository();
+        let space = repository.create_space("Reference".into()).unwrap();
+        let source = std::env::temp_dir().join(format!("vellum-reference-{}.pdf", Uuid::new_v4()));
+        fs::write(&source, b"external original").unwrap();
+        let document = repository.import_documents(space.id.clone(), vec![source.to_string_lossy().into_owned()]).unwrap().remove(0);
+        let external = source.clone();
+        let connection = repository.connection().unwrap();
+        connection.execute("UPDATE documents SET storage_mode='referenced', relative_path=?1 WHERE id=?2", params![external.to_string_lossy(), document.id]).unwrap();
+        repository.delete_resource_from_library("document".into(), document.id).unwrap();
+        assert_eq!(fs::read(&source).unwrap(), b"external original");
+        let _ = fs::remove_file(source);
+    }
+
+    #[test]
+    fn removing_note_does_not_remove_image_used_by_another_note() {
+        let repository = repository();
+        let space = repository.create_space("Shared image".into()).unwrap();
+        let first = repository.create_note(space.id.clone(), "First note".into()).unwrap();
+        let second = repository.create_note(space.id.clone(), "Second note".into()).unwrap();
+        let bytes = b"\x89PNG\r\n\x1a\nshared image".to_vec();
+        let reference = repository.insert_note_image(first.id.clone(), bytes.clone()).unwrap();
+        repository.save_note(first.id.clone(), format!("![shared]({reference})")).unwrap();
+        repository.save_note(second.id.clone(), format!("![shared]({reference})")).unwrap();
+        let hash = reference.strip_prefix("vellum-image/").unwrap().strip_suffix(".png").unwrap();
+        repository.delete_resource_from_library("note".into(), first.id).unwrap();
+        assert_eq!(repository.read_note_image(second.id, hash.into()).unwrap(), bytes);
     }
 
     #[test]

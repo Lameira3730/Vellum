@@ -2,6 +2,7 @@ import { test } from "node:test";
 import { strict as assert } from "node:assert";
 import { PendingNoteBuffer } from "../src/data/pendingNotes.ts";
 import { SnapshotPreparationCoordinator } from "../src/data/snapshotPreparation.ts";
+import { runConfirmedAction } from "../src/data/confirmedAction.ts";
 
 test("pending edit survives its editor lifetime and failed autosave", async () => {
   let fail = true;
@@ -71,4 +72,30 @@ test("programmatic edits during snapshot are retained and saved after release", 
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(writes, ["before", "after"]);
   assert.equal(buffer.get("note"), undefined);
+});
+
+test("discard waits for an in-flight note save and prevents later autosaves", async () => {
+  let finish!: () => void;
+  const blocked = new Promise<void>((resolve) => { finish = resolve; });
+  const writes: string[] = [];
+  const buffer = new PendingNoteBuffer(async (_id, content) => { writes.push(content); await blocked; return { content, updatedAt: 1 }; });
+  buffer.stage("note", "pending draft");
+  const saving = buffer.save("note");
+  const deleting = buffer.discard("note");
+  finish();
+  await Promise.all([saving, deleting]);
+  await buffer.save("note");
+  assert.deepEqual(writes, ["pending draft"]);
+  assert.equal(buffer.get("note"), undefined);
+});
+
+test("canceling permanent deletion leaves the operation untouched", async () => {
+  let deleted = false;
+  const result = await runConfirmedAction(() => false, async () => { deleted = true; });
+  assert.equal(result, false);
+  assert.equal(deleted, false);
+});
+
+test("failed permanent deletion propagates the error for visible feedback", async () => {
+  await assert.rejects(runConfirmedAction(() => true, async () => { throw new Error("database unavailable"); }), /database unavailable/);
 });

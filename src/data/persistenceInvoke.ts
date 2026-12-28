@@ -4,7 +4,7 @@ import { snapshotPreparation, type FlushPermit, type TrackerOperationPermit } fr
 // Commands which mutate the local library. Reads and cancellation stay available.
 const writes = new Set([
   "create_space", "update_space", "archive_space", "restore_space", "delete_space", "set_active_space",
-  "insert_note_image", "insert_note_image_path", "create_note", "import_notes", "save_note", "rename_note", "import_documents", "rename_document", "recover_document", "recover_document_root",
+  "insert_note_image", "insert_note_image_path", "create_note", "import_notes", "save_note", "rename_note", "import_documents", "rename_document", "recover_document", "recover_document_root", "remove_resource_from_space", "delete_resource_from_library",
   "create_pdf_annotation", "update_pdf_annotation", "delete_pdf_annotation",
   "save_workspace_layout", "create_workspace", "rename_workspace", "save_workspace_state", "delete_workspace", "set_last_opened_workspace",
   "create_task", "update_task", "delete_task", "create_calendar_event", "update_calendar_event", "delete_calendar_event", "split_calendar_event_series",
@@ -24,7 +24,7 @@ const trackerWrites = new Set([
 ]);
 const searchableWrites = new Set([
   "create_space", "update_space", "archive_space", "restore_space", "delete_space",
-  "import_documents", "rename_document", "recover_document", "recover_document_root",
+  "create_note", "import_notes", "save_note", "rename_note", "import_documents", "rename_document", "recover_document", "recover_document_root", "remove_resource_from_space", "delete_resource_from_library",
   "create_workspace", "rename_workspace", "delete_workspace",
   "create_task", "update_task", "delete_task",
   "create_calendar_event", "update_calendar_event", "delete_calendar_event", "split_calendar_event_series",

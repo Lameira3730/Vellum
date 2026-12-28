@@ -50,6 +50,7 @@ export default function DashboardView(props: DashboardViewProps) {
   const [copySource, setCopySource] = useState("");
   const [interaction, setInteraction] = useState<GridInteraction | null>(null);
   const [activityVersion, setActivityVersion] = useState(0);
+  const [resourceVersion, setResourceVersion] = useState(0);
   const [sessionVersion, setSessionVersion] = useState(0);
   const [statisticsByKey, setStatisticsByKey] = useState<Record<string, StudyStatistics>>({});
   const [sessionHistoryByKey, setSessionHistoryByKey] = useState<Record<string, StudySession[]>>({});
@@ -220,7 +221,9 @@ export default function DashboardView(props: DashboardViewProps) {
       setFavorites(value(7, []));
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [props.spaces, scopeKey]);
+  }, [props.spaces, scopeKey, resourceVersion]);
+
+  useEffect(() => { const changed = () => setResourceVersion((value) => value + 1); window.addEventListener("vellum:resource-deleted", changed); return () => window.removeEventListener("vellum:resource-deleted", changed); }, []);
 
   useEffect(() => {
     const changed = () => { void tagsRepository.favorites().then(setFavorites).catch((reason) => setError(reason instanceof Error ? reason.message : String(reason))); };

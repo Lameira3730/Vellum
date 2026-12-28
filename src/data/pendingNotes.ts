@@ -24,6 +24,26 @@ export class PendingNoteBuffer {
   }
   get(id: string): PendingNote | undefined { return this.deferred.get(id) ?? this.pending.get(id); }
 
+  /** Prevent queued edits from recreating a note after its delete is committed. */
+  async discard(id: string): Promise<PendingNote | undefined> {
+    const queued = this.deferred.get(id) ?? this.pending.get(id);
+    this.pending.delete(id);
+    this.deferred.delete(id);
+    const inflight = this.inflight.get(id);
+    if (inflight) await inflight.catch(() => undefined);
+    const latest = this.deferred.get(id) ?? this.pending.get(id) ?? queued;
+    this.pending.delete(id);
+    this.deferred.delete(id);
+    this.revisions.set(id, (this.revisions.get(id) ?? 0) + 1);
+    return latest;
+  }
+
+  restore(entry: PendingNote): void {
+    const revision = (this.revisions.get(entry.id) ?? 0) + 1;
+    this.revisions.set(entry.id, revision);
+    (this.frozen ? this.deferred : this.pending).set(entry.id, { ...entry, revision });
+  }
+
   freezeEdits(): () => void {
     if (this.frozen) throw new Error("Note edits are already frozen.");
     this.frozen = true;

@@ -314,6 +314,18 @@ export default function Workspace({ workspaceId, space, leave, switchWorkspace, 
     window.addEventListener("vellum:open-note-link", follow);
     return () => window.removeEventListener("vellum:open-note-link", follow);
   }, [space.id, update, updateDocuments]);
+  useEffect(() => {
+    const deleted = (event: Event) => {
+      const detail = (event as CustomEvent<{ kind: "note" | "document"; id: string; spaceId?: string }>).detail;
+      if (!detail || (detail.spaceId && detail.spaceId !== space.id)) return;
+      for (const timer of saveTimers.current.values()) window.clearTimeout(timer);
+      saveTimers.current.delete(detail.id);
+      updateDocuments((current) => { if (!current[detail.id]) return current; const next = { ...current }; delete next[detail.id]; return next; });
+      update((current) => removeResourceFromWorkspace(current, detail.id, detail.kind));
+    };
+    window.addEventListener("vellum:resource-deleted", deleted);
+    return () => window.removeEventListener("vellum:resource-deleted", deleted);
+  }, [space.id, update, updateDocuments]);
   const updateTabReadingState = useCallback((tabId: string, readingState: Partial<WorkspaceTabViewState>) => {
     const next = updateTabViewState(workspaceRef.current, tabId, readingState);
     workspaceRef.current = next;
@@ -1067,4 +1079,25 @@ function setSplitRatio(state: WorkspaceState, id: string, ratio: number): Worksp
 function updateSplit(node: Node | null, id: string, update: (split: Split) => Split): Node | null { if (!node || node.kind === "pane") return node; if (node.id === id) return update(node); return { ...node, first: updateSplit(node.first, id, update)!, second: updateSplit(node.second, id, update)! }; }
 function closePane(state: WorkspaceState, id: string): WorkspaceState { return closePaneInState(state, id); }
 function close(state: WorkspaceState, id: string, tab: string): WorkspaceState { return closeTabInState(state, id, tab); }
+function removeResourceFromWorkspace(state: WorkspaceState, resourceId: string, kind: "note" | "document"): WorkspaceState {
+  const matches = (tab: Tab) => tab.resourceId === resourceId && (kind === "note" ? tab.resourceKind === "note" : tab.resourceKind !== "note");
+  const prune = (node: Node | null): Node | null => {
+    if (!node) return null;
+    if (node.kind === "split") return { ...node, first: prune(node.first)!, second: prune(node.second)! };
+    const tabs = node.tabs.filter((tab) => !matches(tab));
+    const activeTabId = tabs.some((tab) => tab.id === node.activeTabId) ? node.activeTabId : tabs[0]?.id ?? null;
+    return { ...node, tabs, activeTabId };
+  };
+  const root = prune(state.root);
+  const removeClosed = (items: ClosedItem[]): ClosedItem[] => {
+    const result: ClosedItem[] = [];
+    for (const item of items) {
+      if (isClosedTab(item)) { if (!matches(item.tab)) result.push(item); }
+      else if (isClosedPane(item)) { const pane = { ...item.pane, tabs: item.pane.tabs.filter((tab) => !matches(tab)) }; if (pane.tabs.length) result.push({ ...item, pane }); }
+      else result.push(item);
+    }
+    return result;
+  };
+  return { ...state, root, recentlyClosed: removeClosed(state.recentlyClosed) };
+}
 function message(value: unknown) { return value instanceof Error ? value.message : String(value); }

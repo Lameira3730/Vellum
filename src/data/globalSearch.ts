@@ -36,6 +36,10 @@ export function recordRecentSearchResource(kind: SearchKind, id: string, spaceId
   } catch { /* Search remains usable when local storage is unavailable. */ }
 }
 
+export function forgetRecentSearchResource(kind: SearchKind, id: string): void {
+  try { localStorage.setItem(recentKey, JSON.stringify(readRecentSearchResources().filter((item) => item.kind !== kind || item.id !== id))); } catch { /* Search remains usable when local storage is unavailable. */ }
+}
+
 export function normalizeSearch(value: string): string {
   return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase().trim();
 }
