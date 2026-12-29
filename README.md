@@ -1,105 +1,111 @@
-# Vellum
+<div align="center">
 
-**A space for thought.**
+# Vellum.
 
-Vellum is a free, open-source, offline-first desktop application for studying, academic organization, document management, and personal knowledge. Built with **Rust**, **Tauri 2**, **React**, **TypeScript**, **Vite**, and **SQLite**, Vellum keeps all user data on your device with no accounts, no cloud sync, no telemetry, and no external network services required at runtime.
+**One space. A clearer mind.**
 
-> **Prepared release:** `v0.9.2`. The macOS DMG and Windows installers will be available from [GitHub Releases](https://github.com/Lameira3730/vellum/releases) when published. Windows x86 packages are provided for compatibility; Windows x64 is the supported Windows target.
+A local-first workspace for studying, writing, reading and organizing knowledge.
+
+[Download Vellum](https://github.com/Lameira3730/Vellum/releases/latest) · [Explore features](#features) · [Report an issue](https://github.com/Lameira3730/Vellum/issues)
+
+<sub>macOS · Windows · Beta</sub>
+
+<br>
+
+<img src="docs/assets/screenshots/hero.svg" width="100%" alt="Vellum in light mode, with Markdown lecture notes and a Rust PDF open side by side." />
+
+<sub>Write, read and reference your material without leaving your workspace.</sub>
+
+</div>
+
+---
+
+## A space for every way you work
+
+Studying often means switching between documents, notes, deadlines and different applications. Vellum brings these together in a single desktop workspace, with a quiet interface that keeps the focus on your work.
+
+Create a Space for a course, a research project or personal interests. Keep the relevant material together, arrange it the way you like and return to it whenever you need.
 
 ## Features
 
-- **Global Home & Independent Spaces:** Persistent collapsible/resizable sidebar with Home, Calendar, Tasks, Library, Statistics, and user-created Spaces organized in folders.
-- **Recursive Split-Pane Workspaces:** Pane-local tabs, nested splits, draggable tabs, resizing, maximize/restore, and per-Space persisted layouts.
-- **Markdown Notes:** Real Markdown files on disk powered by CodeMirror 6 with Source, Live Preview, and Reading modes, wiki-links, backlinks, KaTeX math, syntax-highlighted code blocks, tables, checklists, templates, and local image attachments.
-- **Integrated PDF Reader:** Hardened PDF.js (`>=6.5.438`) viewer with a locally bundled worker, scripting disabled, page-relative annotations, and portable PDF page references.
-- **Calendar, Tasks & Reminders:** Recurring events, deadlines, scheduled tasks, local reminders, and native desktop notifications.
-- **Study Tracking & Statistics:** Automatic per-Space study sessions with pause/resume, idle detection, and study goals.
-- **Portable Formats:**
-  - `.vel` — versioned Space export/import archives
-  - `.velbackup` — full-library backup and restore archives
-  - `.veltheme` — offline, declarative community theme packages
-  - `.velsnippet` — configurable CSS snippet packages
-  - `.velscheme` — portable layout and configuration schemes
+| | |
+| :--- | :--- |
+| **Flexible workspaces** | Organize your material into Spaces, with multiple workspaces, resizable split panes and tabs. |
+| **Markdown editor** | Write with Source, Live Preview and Reading modes. Format notes with headings, code blocks, tables and mathematical expressions. |
+| **Integrated PDF reader** | Read documents alongside your notes, annotate pages and keep independent reading positions in different tabs. |
+| **Global Library** | Find notes and documents across Spaces, search by title, manage tags and revisit favorites. |
+| **Calendar & tasks** | Plan study sessions, manage deadlines and set reminders within the same application. |
+| **Study statistics** | Track time spent studying and review your activity. |
+| **Personalization** | Make the workspace your own with themes and configurable appearance settings. |
 
-## Local-First Architecture & Privacy
+## Pick up where you left off
 
-Vellum uses hybrid local storage resolved through Tauri's platform-aware application-data APIs—never a single proprietary monolithic file:
+Vellum remembers your workspace layout, open tabs and reading state. Open a Space and continue working without rebuilding your setup every time.
 
-- **SQLite** stores structured metadata (Spaces, tasks, calendar events, reminders, tags, favorites, document associations, study sessions, workspaces, and preferences).
-- **Notes** remain plain Markdown files on disk.
-- **Documents** are either **managed** (stored once with SHA-256 deduplication inside Vellum's library) or **referenced** (external path recorded without copying or taking ownership). Deleting a Space never deletes externally referenced files or shared managed documents still associated elsewhere.
-- **Preferences, themes, and archive manifests** use JSON and declarative CSS.
-- **Cache** is separate and disposable.
+Open the same note or document in multiple tabs to work with different sections side by side, while keeping the underlying content shared.
 
-Vellum enforces an explicit offline production Content Security Policy (`src-tauri/tauri.conf.json`) with no `'unsafe-eval'`, no remote script origins, and no arbitrary network connections.
+## Local by design
 
-## Community Themes & Configuration Sharing
+Your notes and workspace data are stored locally. Core functionality works without an internet connection, and notes are stored as Markdown files.
 
-Vellum separates appearance from content and layout:
+Vellum is designed to give you control over your study environment and keep distractions to a minimum. An internet connection is needed for checking and downloading application updates.
 
-- **Themes (`.veltheme`):** Declarative CSS, manifest, optional preview, fonts, and approved local assets validated before installation. See [theme-template/README.md](theme-template/README.md) to get started.
-- **Snippets (`.velsnippet`):** Layer customizable CSS rules above the active theme. See [docs/VELSNIPPET_FORMAT.md](docs/VELSNIPPET_FORMAT.md).
-- **Configuration schemes (`.velscheme`):** Share dashboard layouts, sidebar settings, and view preferences without personal content. See [docs/VELSCHEME_FORMAT.md](docs/VELSCHEME_FORMAT.md).
+## Download
 
-Community-created themes, snippets, and schemes retain their own independent licenses.
+Choose the installer for your operating system and architecture from the [latest release](https://github.com/Lameira3730/Vellum/releases/latest).
 
-## Platform Support
+| Platform | Architecture | Format |
+| :--- | :--- | :--- |
+| macOS | Apple Silicon (M series) | DMG |
+| macOS | Intel | DMG |
+| Windows | x64 (64-bit) | EXE / ZIP |
+| Windows | x86 (32-bit) | EXE / ZIP |
 
-| Platform | Status | Notes |
-| --- | --- | --- |
-| **macOS** (Apple Silicon & Intel) | Supported | Native vibrancy materials, `.velbackup` backup & restore, notifications, and file dialogs. Builds use ad-hoc signing and are not notarized. |
-| **Windows 10 / 11** (x64) | Supported beta target | Shared Rust/React codebase with Acrylic material support. Windows x64 and x86 installer packages are built; interactive runtime and installer verification on Windows remain pending. `restore_library_backup` is currently macOS-only. |
+Windows ZIP archives contain the matching installer; they are not portable builds. The x86 package is a compatibility build.
 
-## Installation & Updates
+### Installation
 
-Install Vellum from the platform package attached to the [GitHub release](https://github.com/Lameira3730/vellum/releases): a DMG for macOS or an NSIS installer for Windows. The Windows ZIP contains the matching NSIS installer and is not a portable application.
+- **macOS:** Open the DMG and move Vellum to your Applications folder.
+- **Windows:** Run the EXE installer, or extract the ZIP and run the installer inside.
 
-To update an existing installation, open **Settings → About → Check for updates**. Automatic startup checks are enabled by default and can be changed there. Update checks require an internet connection; Vellum's core library and study features continue to work offline. Keep the existing application data folder in place so the update can reuse the current library.
+Existing installations can check for updates in **Settings → About → Check for updates**.
 
-## Development
+> **Beta software:** Vellum is still in active development. macOS packages are not notarized and Windows installers are not Authenticode-signed, so system security warnings may appear.
 
-### Prerequisites
+## Built with
 
-- Node.js (with `--experimental-strip-types` support for the frontend test runner)
-- Rust toolchain (`rustup`, stable)
-- Platform prerequisites for [Tauri 2](https://v2.tauri.app/start/prerequisites/)
+- **Tauri & Rust** — desktop application and native functionality
+- **React & TypeScript** — user interface
+- **CodeMirror** — Markdown editing
+- **PDF.js** — document rendering
+- **SQLite** — local persistence
 
-### Build & Run
+### Development
+
+Install Node.js, Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform.
 
 ```bash
-npm install
-npm run dev          # Vite dev server
-npm run tauri dev    # Desktop app in development mode
-npm run build        # Type-check and build frontend
-npm run tauri build  # Build native desktop bundle
+git clone https://github.com/Lameira3730/Vellum.git
+cd Vellum
+npm ci
+npm run tauri dev
 ```
 
-### Tests & Validation
+Build the frontend:
 
 ```bash
-npx tsc --noEmit
-node --experimental-strip-types --test src/data/*.test.mjs tests/*.test.mjs tests/*.test.ts
-cd src-tauri && cargo check --tests && cargo test && cargo clippy --all-targets
-git diff --check
+npm run build
 ```
 
-Standalone manual benchmarks and browser harnesses live under `tests/manual/`. One Rust test (`backup_records::tests::real_library_backup_round_trip`) is marked `#[ignore]` because it reads a real local user library.
+For release preparation and project direction, see the [release guide](docs/RELEASING.md) and [roadmap](docs/ROADMAP.md).
 
-## Documentation
+## Feedback
 
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — System architecture and storage boundaries
-- [docs/PRODUCT.md](docs/PRODUCT.md) — Product vision and scope
-- [docs/DESIGN.md](docs/DESIGN.md) — Visual system and theme tokens
-- [docs/ROADMAP.md](docs/ROADMAP.md) — Implementation status and roadmap
-- [docs/RELEASING.md](docs/RELEASING.md) — Future release and distribution checklist
-- [docs/VEL_FORMAT.md](docs/VEL_FORMAT.md) — `.vel` Space archive specification
-- [docs/BACKUP_FORMAT.md](docs/BACKUP_FORMAT.md) — `.velbackup` full-library backup specification
-- [docs/VELSNIPPET_FORMAT.md](docs/VELSNIPPET_FORMAT.md) — `.velsnippet` package specification
-- [docs/VELSCHEME_FORMAT.md](docs/VELSCHEME_FORMAT.md) — `.velscheme` scheme specification
-- [CONTRIBUTING.md](CONTRIBUTING.md) — How to contribute
-- [SECURITY.md](SECURITY.md) — Security architecture and private reporting
-- [CHANGELOG.md](CHANGELOG.md) — Change history
+Vellum is evolving. If you encounter a bug, have a feature suggestion or want to share your experience, open an [issue on GitHub](https://github.com/Lameira3730/Vellum/issues).
 
-## License
+---
 
-Vellum's original source code is licensed under **GNU GPL-3.0-only**. See [LICENSE](LICENSE) for the full license text and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party dependency, font, and icon notices.
+<div align="center">
+  <strong>Vellum.</strong><br>
+  <sub>Made for curious minds.</sub>
+</div>
